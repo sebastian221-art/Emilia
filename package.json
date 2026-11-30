@@ -17,6 +17,7 @@
         "secretos": "tsx src/scripts/escanear-secretos.ts",
         "arca": "tsx src/scripts/arca.ts",
         "arca:probar": "tsx src/scripts/arca.ts probar",
+        "rendimiento": "tsx src/scripts/exportar-rendimiento.ts",
         "seguridad": "tsx src/scripts/seguridad.ts",
         "respaldo:llaves": "tsx src/scripts/respaldo-llaves.ts",
         "respaldo:restaurar": "tsx src/scripts/respaldo-llaves.ts restaurar",

@@ -41,4 +41,4 @@ node_modules/
 data/
 .env
 dist/
-*.log
+*.logexportes/
