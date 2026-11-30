@@ -110,6 +110,9 @@
   .chat-in { display: flex; gap: 8px; padding: 10px 14px; border-top: 1px solid var(--h-line); }
   .chat-in input { flex: 1; }
   .chat-in[hidden] { display: none; }
+  .mapa { padding: 8px; position: relative; }
+  .mapa canvas { display: block; width: 100%; image-rendering: pixelated; cursor: default; border-radius: 8px; }
+  .mapa-ayuda { font-size: 12px; color: var(--h-muted); padding: 8px 4px 2px; display: flex; gap: 14px; flex-wrap: wrap; }
   .entrada { background: rgba(0,0,0,.3); color: var(--h-text); border: 1px solid var(--h-line-2); border-radius: 10px; padding: 9px 12px; font-size: 14px; }
   .vacio { color: var(--h-muted); font-size: 13px; padding: 8px 0; }
   .cerrar { margin-left: auto; background: transparent; border: 0; color: var(--h-text-2); font-size: 18px; cursor: pointer; }
@@ -144,12 +147,17 @@
   </header>
 
   <nav class="tabs" id="tabs">
-    <button data-t="equipo" class="on">Equipo</button>
+    <button data-t="oficina" class="on">Oficina</button>
+    <button data-t="equipo">Equipo</button>
     <button data-t="pruebas">Pruebas</button>
     <button data-t="pulso">Lo que pasa</button>
   </nav>
 
-  <section id="vEquipo">
+  <section id="vOficina">
+    <div class="mapa vid" id="mapaCaja"><canvas id="mapa"></canvas><div class="mapa-ayuda" id="mapaAyuda">Clic en alguien para ver qué hace · <span>● trabajando</span> <span>✋ espera tu OK</span> <span>❗ falló</span> <span>💤 libre</span></div></div>
+  </section>
+
+  <section id="vEquipo" hidden>
     <div class="bloque vid" id="aprobaciones" hidden><h2>Esperando tu OK</h2><div id="aprobLista"></div></div>
     <div class="grid" id="grid"></div>
   </section>
@@ -207,11 +215,11 @@ const COLOR = { trabajando: "#5ee7ff", esperando: "#fbbf24", reunion: "#a78bfa",
 const TXT = { trabajando: "Trabajando", esperando: "Espera tu OK", reunion: "En misión", inactivo: "Libre", error: "Su última tarea falló", pausado: "Pausado" };
 function toast(t, ms = 3500) { const x = $("#toast"); x.textContent = t; x.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => (x.hidden = true), ms); }
 
-let E = null, S = null, C = [], vista = "equipo", lado = null, ladoTab = "ahora", ladoDatos = null;
+let E = null, S = null, C = [], vista = "oficina", lado = null, ladoTab = "ahora", ladoDatos = null;
 
 // ── Pestañas ──
 $("#tabs").onclick = (ev) => { const b = ev.target.closest("button"); if (!b) return; vista = b.dataset.t; for (const x of $("#tabs").children) x.classList.toggle("on", x === b); pintarVista(); };
-function pintarVista() { $("#vEquipo").hidden = vista !== "equipo"; $("#vPruebas").hidden = vista !== "pruebas"; $("#vPulso").hidden = vista !== "pulso"; if (vista === "pruebas") cargarComp(); if (vista === "pulso" && E) cargarEncargos(); }
+function pintarVista() { $("#vOficina").hidden = vista !== "oficina"; window.oficinaVisible?.(vista === "oficina"); $("#vEquipo").hidden = vista !== "equipo"; $("#vPruebas").hidden = vista !== "pruebas"; $("#vPulso").hidden = vista !== "pulso"; if (vista === "pruebas") cargarComp(); if (vista === "pulso" && E) cargarEncargos(); }
 
 // ── Estado del sistema ──
 async function cargarSistema() {
@@ -394,5 +402,6 @@ cargarSistema(); cargar();
 setInterval(cargar, 6000); setInterval(cargarSistema, 15000);
 const pedidoAg = new URLSearchParams(location.search).get("agente"); if (pedidoAg) setTimeout(() => abrir(pedidoAg), 300);
 </script>
+<script src="/oficina/pixel.js"></script>
 </body>
 </html>
