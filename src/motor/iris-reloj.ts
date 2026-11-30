@@ -40,7 +40,8 @@ let corriendo = false;
 export async function tic() {
   if (corriendo) return;
   corriendo = true;
-  try { for (const t of tareas) await t.fn().catch((e) => console.warn(`[iris ${t.nombre}]`, e?.message || e)); }
+  const { fondoActivo } = await import("./componentes.js");
+  try { for (const t of tareas) { if (!(await fondoActivo(t.nombre))) continue; await t.fn().catch((e) => console.warn(`[iris ${t.nombre}]`, e?.message || e)); } }
   finally { corriendo = false; }
 }
 export function iniciarIris() {

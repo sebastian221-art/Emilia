@@ -63,7 +63,7 @@ export const agendaCambiar: DefTool = {
 
 export const irisConfigurar: DefTool = {
   nombre: "iris_configurar", modulo: "iris",
-  descripcion: "Ajusta cómo te asiste Iris: horas de silencio (ej. 22:00 a 07:00; solo lo crítico sale), personas importantes (avisa al instante sus correos), hora del resumen de la mañana y de la noche, desde qué importancia avisar correos al instante. Sin parámetros, muestra la configuración.",
+  descripcion: "Ajusta cómo te asiste Iris: horas de silencio (ej. 22:00 a 07:00; solo lo crítico sale), «no me molestes» por N horas, remitentes o dominios de correo que NUNCA quiere que le avisen («no me avises de los correos de X»), personas importantes (avisa al instante sus correos), hora del resumen de la mañana y de la noche, desde qué importancia avisar correos al instante. Sin parámetros, muestra la configuración.",
   parametros: {
     type: "object",
     properties: {
@@ -71,7 +71,10 @@ export const irisConfigurar: DefTool = {
       agregar_persona: { type: "object", properties: { nombre: { type: "string" }, correo: { type: "string" }, dominio: { type: "string" }, nota: { type: "string" } }, required: ["nombre"] },
       quitar_persona: { type: "string", description: "Nombre o correo." },
       resumen_manana: { type: "string", description: "HH:MM o 'no'." }, resumen_noche: { type: "string", description: "HH:MM o 'no'." },
-      correo_avisar_desde: { type: "integer", minimum: 1, maximum: 5, description: "Importancia mínima (1-5) para avisar un correo al instante. Por defecto 4." },
+      correo_avisar_desde: { type: "integer", minimum: 1, maximum: 5, description: "Importancia mínima (1-5) para avisar un correo al instante. Por defecto 4. «Solo lo urgente» = 5." },
+      silenciar_correo: { type: "string", description: "Correo (x@y.com) o dominio (@y.com o y.com) que nunca se avisa." },
+      quitar_silenciado: { type: "string", description: "Correo o dominio a volver a avisar." },
+      no_molestar_horas: { type: "number", description: "Horas sin escribirle nada que no sea crítico (0 = quitar). Máx 72." },
     },
   },
   riesgo: "escritura", requiereAprobacion: false, timeoutSeg: 20,
@@ -85,9 +88,13 @@ export const irisConfigurar: DefTool = {
     if (a.resumen_manana) cambios.resumen_manana = /^no$/i.test(a.resumen_manana) ? null : hhmm(a.resumen_manana);
     if (a.resumen_noche) cambios.resumen_noche = /^no$/i.test(a.resumen_noche) ? null : hhmm(a.resumen_noche);
     if (a.correo_avisar_desde) cambios.correo_avisar_desde = a.correo_avisar_desde;
-    const n = Object.keys(cambios).length ? await guardarConfigIris(cambios) : cfg;
+    const norm = (s: string) => String(s).toLowerCase().trim().replace(/^www\./, "");
+    if (a.silenciar_correo) cambios.correo_silenciados = [...new Set([...(cfg.correo_silenciados || []), norm(a.silenciar_correo)])];
+    if (a.quitar_silenciado) cambios.correo_silenciados = (cambios.correo_silenciados || cfg.correo_silenciados || []).filter((x: string) => norm(x).replace(/^@/, "") !== norm(a.quitar_silenciado).replace(/^@/, ""));
+    if (a.no_molestar_horas !== undefined && a.no_molestar_horas !== null) { const { fijarNoMolestar } = await import("../motor/avisos.js"); await fijarNoMolestar(Number(a.no_molestar_horas)); }
+    const n = Object.keys(cambios).length ? await guardarConfigIris(cambios) : await configIris();
     const g = await cuentaGoogle();
-    return { ok: true, datos: n, resumen: `⚙️ Iris:\n• Silencio: ${n.silencio ? `${n.silencio.desde} a ${n.silencio.hasta} (solo sale lo crítico)` : "no"}\n• Resumen de la mañana: ${n.resumen_manana || "no"} · de la noche: ${n.resumen_noche || "no"}\n• Correos: aviso al instante desde importancia ${n.correo_avisar_desde}/5\n• Personas importantes: ${n.personas_importantes.length ? n.personas_importantes.map((p) => `${p.nombre}${p.correo ? ` <${p.correo}>` : ""}${p.dominio ? ` @${p.dominio}` : ""}`).join(", ") : "ninguna todavía"}\n• Google Calendar: ${g ? `conectado${g.correo ? ` (${g.correo})` : ""}` : googleConfigurado() ? "falta conectar (npm run google:conectar)" : "sin configurar (GOOGLE_CLIENT_ID/SECRET)"}` };
+    return { ok: true, datos: n, resumen: `⚙️ Iris:\n• Silencio: ${n.silencio ? `${n.silencio.desde} a ${n.silencio.hasta} (solo sale lo crítico)` : "no"}\n• Resumen de la mañana: ${n.resumen_manana || "no"} · de la noche: ${n.resumen_noche || "no"}${n.no_molestar_hasta && Date.parse(n.no_molestar_hasta) > Date.now() ? `\n• No molestar hasta las ${new Date(n.no_molestar_hasta).toLocaleTimeString("es-CO", { timeZone: "America/Bogota", hour: "2-digit", minute: "2-digit" })}` : ""}\n• Correos: aviso al instante desde importancia ${n.correo_avisar_desde}/5 · nunca boletines ni publicidad${(n.correo_silenciados || []).length ? `\n• Correos silenciados: ${n.correo_silenciados.join(", ")}` : ""}\n• Personas importantes: ${n.personas_importantes.length ? n.personas_importantes.map((p) => `${p.nombre}${p.correo ? ` <${p.correo}>` : ""}${p.dominio ? ` @${p.dominio}` : ""}`).join(", ") : "ninguna todavía"}\n• Google Calendar: ${g ? `conectado${g.correo ? ` (${g.correo})` : ""}` : googleConfigurado() ? "falta conectar (npm run google:conectar)" : "sin configurar (GOOGLE_CLIENT_ID/SECRET)"}` };
   },
 };
 

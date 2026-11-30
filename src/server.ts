@@ -34,6 +34,7 @@ import { rutasBiblioteca } from "./rutas/biblioteca.js";
 import { rutasVoz } from "./rutas/voz.js";
 import { rutasOficina } from "./rutas/oficina.js";
 import { rutasArca } from "./rutas/arca.js";
+import { rutasSistema } from "./rutas/sistema.js";
 import { rutasActividad } from "./rutas/actividad.js";
 import { iniciarReloj } from "./motor/eventos.js";
 import { limpiarArchivosViejos } from "./dominio/archivos.js";
@@ -87,6 +88,7 @@ app.use(rutasVoz);
 app.use(rutasActividad);
 app.use(rutasOficina);
 app.use(rutasArca);
+app.use(rutasSistema);
 
 // ── Webhook de WhatsApp ──
 app.get("/webhook/whatsapp", verificarWebhook);
@@ -220,6 +222,12 @@ iniciarRegistro()
       console.log(`Emilia en http://localhost:${PORT}${PANEL_HOST === "127.0.0.1" ? " (solo esta máquina)" : ` (escuchando en ${PANEL_HOST})`}`);
       tokenInterno(); await prepararLaboratorio().then(() => console.log(`Laboratorio de Sage: ${LAB_DIR}`)).catch((e) => console.warn("[laboratorio]", e?.message || e));
       await recuperarSesionesHuerfanas();
+      // Lo que quedó «en curso» de la vez anterior (se apagó o se cayó a mitad): queda interrumpido, no colgado para siempre.
+      try {
+        const ej = await query(`UPDATE ejecuciones SET estado = 'fallida', respuesta = COALESCE(respuesta, 'interrumpida: Emilia se reinició'), fin = now() WHERE estado = 'en_curso' RETURNING id`);
+        const en = await query(`UPDATE encargos SET estado = 'fallido', resultado = 'interrumpido: Emilia se reinició', terminado_en = now(), actualizado_en = now() WHERE estado = 'en_curso' RETURNING id`);
+        if (ej.length || en.length) console.log(`[arranque] ${ej.length} tarea(s) y ${en.length} encargo(s) interrumpidos por el reinicio.`);
+      } catch (e: any) { console.warn("[arranque] huérfanas:", e?.message || e); }
       // Iris: correo en tiempo real, recordatorios de la agenda y avisos guardados durante el silencio.
       import("./motor/iris-reloj.js").then((m) => m.iniciarIris()).catch((e) => console.warn("[iris]", e?.message || e));
       // Cerebro compartido: pasar la memoria vieja (una vez) y completar vectores pendientes.

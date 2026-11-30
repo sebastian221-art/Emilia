@@ -127,19 +127,26 @@ export function cronCoincide(expresion: string, fecha = new Date()): boolean {
 }
 
 let reloj: NodeJS.Timeout | null = null;
+let enTick = false;
+const disparadoEn = new Map<string, number>();
 export function iniciarReloj() {
   if (reloj) return;
   const tick = async () => {
+    if (enTick) return; enTick = true;   // un tic a la vez: si uno se demora, el siguiente no repite disparos
     try {
+      const { fondoActivo } = await import("./componentes.js");
+      if (!(await fondoActivo("disparadores"))) return;
       const ahora = new Date();
       for (const d of (await listarDisparadores()).filter((x) => x.estado === "activo" && x.tipo === "cron")) {
+        if (Date.now() - (disparadoEn.get(d.id) || 0) < 55_000) continue;   // ya salió en este minuto
         const cfg = d.config || {};
         let toca = false;
         if (cfg.cada_minutos) { const ult = d.ultimo_disparo ? new Date(d.ultimo_disparo).getTime() : 0; toca = ahora.getTime() - ult >= Number(cfg.cada_minutos) * 60000 - 5000; }
         else if (cfg.expresion) { toca = cronCoincide(String(cfg.expresion), ahora) && !(d.ultimo_disparo && ahora.getTime() - new Date(d.ultimo_disparo).getTime() < 60000); }
-        if (toca) { await registrarEvento(`cron.${d.nombre}`, { hora: ahora.toISOString() }, "cron"); ejecutarDisparador(d, { nombre: `cron.${d.nombre}`, datos: { hora: ahora.toISOString() }, origen: "cron" }).catch(() => {}); }
+        if (toca) { disparadoEn.set(d.id, Date.now()); await registrarEvento(`cron.${d.nombre}`, { hora: ahora.toISOString() }, "cron"); ejecutarDisparador(d, { nombre: `cron.${d.nombre}`, datos: { hora: ahora.toISOString() }, origen: "cron" }).catch(() => {}); }
       }
     } catch (e: any) { console.warn("[cron]", e?.message || e); }
+    finally { enTick = false; }
   };
   reloj = setInterval(tick, 60000);
   setTimeout(tick, 5000);

@@ -312,7 +312,7 @@ async function any(): Promise<Omit<Chequeo, "ms">> {
   const base = { id: "any", mision: "servicios", nombre: "Any (el bot de la empresa)" };
   const f = ["ANY_URL", "ANY_USUARIO", "ANY_CLAVE"].filter((k) => vacio(process.env[k]));
   if (f.length) return { ...base, estado: "falta", detalle: `Falta ${f.join(", ")}.`, pasos: ["Pon la URL del panel de Any y el usuario/clave de lectura"] };
-  try { const r = await fetch(process.env.ANY_URL!, { signal: AbortSignal.timeout(10_000) }); return { ...base, estado: r.status < 500 ? "ok" : "error", detalle: `Responde (${r.status}).` }; }
+  try { const r = await fetch(/^https?:\/\//i.test(process.env.ANY_URL!.trim()) ? process.env.ANY_URL!.trim() : `https://${process.env.ANY_URL!.trim()}`, { signal: AbortSignal.timeout(10_000) }); return { ...base, estado: r.status < 500 ? "ok" : "error", detalle: `Responde (${r.status}).` }; }
   catch (e: any) { return { ...base, estado: "error", detalle: `No responde: ${String(e?.message || e).slice(0, 80)}` }; }
 }
 

@@ -156,7 +156,9 @@ async function revisarCrons(): Promise<Resultado> {
   const xs = await query<{ nombre: string; config: any; ultimo_disparo: string | null; creado_en: string }>(`SELECT nombre, config, ultimo_disparo, creado_en FROM disparadores WHERE estado = 'activo' AND tipo = 'cron'`);
   const atrasadas: string[] = [];
   for (const d of xs) {
-    const ref = new Date(d.ultimo_disparo || d.creado_en).getTime();
+    // Si el PC estuvo apagado, no es culpa de la tarea: se cuenta desde que Emilia arrancó.
+    const arranque = Date.now() - process.uptime() * 1000;
+    const ref = Math.max(new Date(d.ultimo_disparo || d.creado_en).getTime(), arranque);
     const limite = d.config?.cada_minutos ? (2 * d.config.cada_minutos + 5) * 60_000 : 26 * 3600_000;   // expresiones: casi siempre diarias
     if (Date.now() - ref > limite) atrasadas.push(`${d.nombre} (última vez ${d.ultimo_disparo ? `hace ${duracion(Date.now() - ref)}` : "nunca"})`);
   }
@@ -361,7 +363,7 @@ export async function revisarMonitor(m: Monitor): Promise<Resultado> {
       incidente = await abrirIncidente(m, r);
       estado = r.estado; desde = new Date().toISOString();
       await avisarJefe(`${ICONO[r.estado]} *${m.nombre}* ${r.estado === "caido" ? "está CAÍDO" : r.estado === "lento" ? "está lento" : "necesita atención"}\n${r.detalle}${m.tipo === "proceso" && r.estado === "caido" ? "\nLo reinicio y te cuento." : m.tipo === "railway" && r.estado === "caido" && r.extra?.anterior ? "\nTe propongo volver a la versión anterior 👇" : ""}`, m.critico && r.estado === "caido" ? "critico" : "normal", "vigilancia");
-      m.memoria.ultimo_recordatorio = new Date().toISOString();
+      m.memoria.ultimo_recordatorio = new Date().toISOString(); m.memoria.recordatorios = 0;
     } else {
       await query(`UPDATE incidentes SET detalles = detalles || $2::jsonb, severidad = CASE WHEN $3 THEN $4 ELSE severidad END WHERE id = $1`,
         [m.incidente_id, JSON.stringify([{ t: new Date().toISOString(), detalle: r.detalle }]), GRAVEDAD[r.estado] > GRAVEDAD[estado], r.estado]);
@@ -371,8 +373,11 @@ export async function revisarMonitor(m: Monitor): Promise<Resultado> {
       } else {
         const [inc] = await query<{ inicio: string }>(`SELECT inicio FROM incidentes WHERE id = $1`, [m.incidente_id]);
         const ult = new Date(m.memoria.ultimo_recordatorio || inc?.inicio || Date.now()).getTime(), lleva = Date.now() - new Date(inc?.inicio || Date.now()).getTime();
-        const toca = lleva < 3600_000 ? lleva >= 30 * 60_000 && Date.now() - ult >= 25 * 60_000 : Date.now() - ult >= 2 * 3600_000;
-        if (toca && estado === "caido") { await avisarJefe(`${ICONO.caido} *${m.nombre}* sigue caído (${duracion(lleva)}): ${r.detalle}`, "normal", "vigilancia"); m.memoria.ultimo_recordatorio = new Date().toISOString(); }
+        // Cada vez más espaciado: a los 30 min, luego 2 h, 6 h y después una vez al día (sin martillar).
+        const n = Number(m.memoria.recordatorios || 0);
+        const espera = [30, 120, 360, 1440][Math.min(n, 3)] * 60_000;
+        const toca = Date.now() - ult >= espera - 5 * 60_000 && lleva >= 25 * 60_000;
+        if (toca && estado === "caido") { await avisarJefe(`${ICONO.caido} ${m.nombre} sigue caído (${duracion(lleva)}).${n === 0 ? ` ${r.detalle.split("\n")[0].slice(0, 160)}` : ""}${n >= 2 ? " Te recuerdo una vez al día." : ""}`, "normal", "vigilancia"); m.memoria.ultimo_recordatorio = new Date().toISOString(); m.memoria.recordatorios = n + 1; }
       }
     }
     if (incidente) reaccionar(m, r, incidente);

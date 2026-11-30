@@ -3,44 +3,396 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Oficina · Emilia OS</title>
+<title>Oficina · Emilia</title>
 <link rel="stylesheet" href="/comun/hud.css" />
-<link rel="stylesheet" href="/oficina/oficina.css" />
-<script type="importmap">{ "imports": { "three": "/vendor/three/build/three.module.js", "three/addons/": "/vendor/three/examples/jsm/" } }</script>
+<style>
+  /* Oficina 2D: liviana (sin 3D), todo en tarjetas. */
+  body.of2 { margin: 0; min-height: 100vh; background: var(--h-bg); color: var(--h-text); font-family: var(--h-font); }
+  .of2 * { box-sizing: border-box; }
+  .of2 main { max-width: 1280px; margin: 0 auto; padding: 16px 18px 120px; }
+  .vid { background: var(--h-glass); border: 1px solid var(--h-line); border-radius: 14px; }
+  button, input, textarea { font-family: inherit; }
+  .btn { background: rgba(94,231,255,.08); color: var(--h-text); border: 1px solid var(--h-line-2); border-radius: 10px; padding: 7px 12px; font-size: 13px; cursor: pointer; white-space: nowrap; }
+  .btn:hover { background: rgba(94,231,255,.16); }
+  .btn:disabled { opacity: .5; cursor: default; }
+  .btn.peligro { border-color: rgba(248,113,113,.5); color: #fecaca; background: rgba(248,113,113,.08); }
+  .btn.ok { border-color: rgba(52,211,153,.5); color: #bbf7d0; background: rgba(52,211,153,.08); }
+  .btn.chico { padding: 4px 9px; font-size: 12px; border-radius: 8px; }
+  .btn.on { background: rgba(94,231,255,.22); border-color: var(--h-cyan); }
+
+  /* Cabecera */
+  .cab { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; padding: 12px 14px; margin-bottom: 14px; }
+  .cab h1 { margin: 0; font-size: 18px; letter-spacing: .04em; }
+  .cab h1 small { display: block; font-size: 11px; color: var(--h-muted); font-weight: 400; letter-spacing: .02em; }
+  .estado { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 999px; font-size: 13px; border: 1px solid var(--h-line-2); }
+  .estado i { width: 9px; height: 9px; border-radius: 50%; background: var(--h-ok); box-shadow: 0 0 10px var(--h-ok); }
+  .estado.mal i { background: var(--h-bad); box-shadow: 0 0 10px var(--h-bad); }
+  .estado.medio i { background: var(--h-warn); box-shadow: 0 0 10px var(--h-warn); }
+  .chips { display: flex; gap: 8px; flex-wrap: wrap; flex: 1; }
+  .chip { font-size: 12px; color: var(--h-text-2); padding: 5px 10px; border: 1px solid var(--h-line); border-radius: 999px; }
+  .chip b { color: var(--h-text); }
+  .acciones { display: flex; gap: 8px; flex-wrap: wrap; }
+
+  /* Pestañas */
+  .tabs { display: flex; gap: 6px; margin-bottom: 14px; flex-wrap: wrap; }
+  .tabs button { background: transparent; color: var(--h-text-2); border: 1px solid var(--h-line); border-radius: 10px; padding: 8px 14px; cursor: pointer; font-size: 14px; }
+  .tabs button.on { color: var(--h-text); border-color: var(--h-cyan); background: rgba(94,231,255,.10); }
+  .tabs .num { font-size: 11px; margin-left: 6px; padding: 1px 6px; border-radius: 999px; background: rgba(251,191,36,.2); color: var(--h-warn); }
+
+  /* Equipo */
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 12px; }
+  .ag { padding: 14px; cursor: pointer; position: relative; transition: border-color .15s, transform .15s; border-left: 3px solid var(--c); }
+  .ag:hover { border-color: var(--h-line-2); transform: translateY(-1px); }
+  .ag.apagado { opacity: .5; filter: grayscale(.7); }
+  .ag .fila { display: flex; align-items: center; gap: 10px; }
+  .av { width: 38px; height: 38px; border-radius: 12px; display: grid; place-items: center; font-weight: 700; background: color-mix(in srgb, var(--c) 22%, transparent); color: var(--c); border: 1px solid color-mix(in srgb, var(--c) 50%, transparent); flex: none; }
+  .ag h3 { margin: 0; font-size: 15px; }
+  .ag .puesto { font-size: 11.5px; color: var(--h-muted); }
+  .pill { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; padding: 3px 9px; border-radius: 999px; border: 1px solid currentColor; margin-top: 10px; }
+  .pill i { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+  .ag .act { font-size: 12.5px; color: var(--h-text-2); margin-top: 8px; min-height: 18px; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .ag .hoy { font-size: 11.5px; color: var(--h-muted); margin-top: 8px; font-family: var(--h-mono); }
+  .badge-pr { position: absolute; top: 10px; right: 10px; font-size: 10.5px; padding: 2px 7px; border-radius: 6px; background: rgba(248,113,113,.15); color: #fecaca; }
+
+  .bloque { padding: 14px; margin-bottom: 14px; }
+  .bloque h2 { margin: 0 0 10px; font-size: 13px; letter-spacing: .06em; text-transform: uppercase; color: var(--h-text-2); font-weight: 600; }
+  .aprob { display: flex; gap: 10px; align-items: flex-start; padding: 10px 0; border-top: 1px solid var(--h-line); }
+  .aprob:first-of-type { border-top: 0; }
+  .aprob .tx { flex: 1; min-width: 0; }
+  .aprob .t1 { font-size: 14px; }
+  .aprob .t2 { font-size: 12px; color: var(--h-text-2); white-space: pre-wrap; max-height: 80px; overflow: auto; margin-top: 3px; }
+
+  /* Pruebas */
+  .progreso { display: flex; height: 10px; border-radius: 999px; overflow: hidden; background: rgba(255,255,255,.06); margin: 8px 0 6px; }
+  .progreso .ok { background: var(--h-ok); } .progreso .falla { background: var(--h-bad); }
+  .leyenda { font-size: 12.5px; color: var(--h-text-2); display: flex; gap: 14px; flex-wrap: wrap; }
+  .comp { display: grid; grid-template-columns: auto 1fr auto; gap: 12px; align-items: center; padding: 10px 0; border-top: 1px solid var(--h-line); }
+  .comp:first-child { border-top: 0; }
+  .comp .nom { font-size: 14px; }
+  .comp .nom small { display: block; font-size: 12px; color: var(--h-muted); margin-top: 2px; }
+  .comp .nota { width: 100%; margin-top: 6px; background: rgba(0,0,0,.25); color: var(--h-text); border: 1px solid var(--h-line); border-radius: 8px; padding: 6px 8px; font-size: 12.5px; }
+  .comp .marcas { display: flex; gap: 6px; }
+  .comp.apagado .nom { opacity: .55; }
+  .comp.falla { background: linear-gradient(90deg, rgba(248,113,113,.07), transparent 60%); }
+  .comp.okk { background: linear-gradient(90deg, rgba(52,211,153,.06), transparent 60%); }
+  .sw { position: relative; width: 42px; height: 24px; flex: none; }
+  .sw input { opacity: 0; width: 0; height: 0; }
+  .sw span { position: absolute; inset: 0; border-radius: 999px; background: rgba(248,113,113,.35); cursor: pointer; transition: .2s; }
+  .sw span::before { content: ""; position: absolute; width: 18px; height: 18px; left: 3px; top: 3px; border-radius: 50%; background: #fff; transition: .2s; }
+  .sw input:checked + span { background: var(--h-ok); }
+  .sw input:checked + span::before { transform: translateX(18px); }
+  .sw input:disabled + span { opacity: .4; cursor: default; }
+  .grupo-t { font-size: 12px; color: var(--h-cyan); margin: 14px 0 2px; letter-spacing: .05em; text-transform: uppercase; }
+  .ayuda { font-size: 12.5px; color: var(--h-text-2); line-height: 1.5; }
+
+  /* Pulso */
+  .linea { display: flex; gap: 10px; font-size: 13px; padding: 6px 0; border-top: 1px solid var(--h-line); }
+  .linea:first-child { border-top: 0; }
+  .linea .h { color: var(--h-muted); font-family: var(--h-mono); font-size: 11.5px; width: 52px; flex: none; padding-top: 2px; }
+  .linea .q { color: var(--c); width: 60px; flex: none; font-weight: 600; }
+  .linea small { display: block; color: var(--h-muted); font-size: 11.5px; margin-top: 2px; word-break: break-word; }
+
+  /* Panel lateral del agente */
+  .lado { position: fixed; top: 12px; right: 12px; bottom: 12px; width: min(460px, calc(100vw - 24px)); z-index: 70; display: flex; flex-direction: column; background: var(--h-glass-2); backdrop-filter: blur(14px); }
+  .lado[hidden] { display: none; }
+  .lado .lcab { display: flex; gap: 10px; align-items: center; padding: 14px; border-bottom: 1px solid var(--h-line); }
+  .lado .lcab h2 { margin: 0; font-size: 17px; }
+  .lado .ltabs { display: flex; gap: 4px; padding: 8px 10px; border-bottom: 1px solid var(--h-line); flex-wrap: wrap; }
+  .lado .ltabs button { background: transparent; border: 0; color: var(--h-text-2); padding: 6px 10px; border-radius: 8px; cursor: pointer; font-size: 13px; }
+  .lado .ltabs button.on { background: rgba(94,231,255,.12); color: var(--h-text); }
+  .lado .lcuerpo { flex: 1; overflow: auto; padding: 12px 14px; }
+  .tarj { padding: 10px; border: 1px solid var(--h-line); border-radius: 10px; margin-bottom: 8px; }
+  .tarj .t1 { font-size: 13.5px; }
+  .tarj .t2 { font-size: 12px; color: var(--h-text-2); white-space: pre-wrap; margin-top: 4px; max-height: 120px; overflow: auto; }
+  .chat .m { padding: 8px 11px; border-radius: 12px; margin: 6px 0; font-size: 13.5px; white-space: pre-wrap; max-width: 88%; }
+  .chat .m.u { background: rgba(94,231,255,.12); margin-left: auto; }
+  .chat .m.a { background: rgba(255,255,255,.05); }
+  .chat-in { display: flex; gap: 8px; padding: 10px 14px; border-top: 1px solid var(--h-line); }
+  .chat-in input { flex: 1; }
+  .chat-in[hidden] { display: none; }
+  .entrada { background: rgba(0,0,0,.3); color: var(--h-text); border: 1px solid var(--h-line-2); border-radius: 10px; padding: 9px 12px; font-size: 14px; }
+  .vacio { color: var(--h-muted); font-size: 13px; padding: 8px 0; }
+  .cerrar { margin-left: auto; background: transparent; border: 0; color: var(--h-text-2); font-size: 18px; cursor: pointer; }
+
+  /* Consola de Emilia */
+  .consola { position: fixed; left: 88px; right: 16px; bottom: 14px; z-index: 50; max-width: 1100px; margin: 0 auto; padding: 10px; }
+  .consola form { display: flex; gap: 8px; }
+  .consola input { flex: 1; }
+  .respuesta { font-size: 13.5px; white-space: pre-wrap; padding: 8px 10px 10px; max-height: 34vh; overflow: auto; }
+  .respuesta .quien { color: var(--h-violet); font-weight: 600; font-size: 12px; letter-spacing: .06em; display: block; margin-bottom: 3px; }
+  .velo { position: fixed; inset: 0; z-index: 90; background: rgba(4,7,13,.82); display: grid; place-items: center; text-align: center; font-size: 15px; }
+  .velo[hidden] { display: none; }
+  .velo .anillo { width: 42px; height: 42px; border: 3px solid var(--h-line-2); border-top-color: var(--h-cyan); border-radius: 50%; margin: 0 auto 14px; animation: g 1s linear infinite; }
+  @keyframes g { to { transform: rotate(360deg); } }
+  .toast { position: fixed; top: 16px; left: 50%; transform: translateX(-50%); z-index: 95; padding: 10px 16px; font-size: 13.5px; }
+  .toast[hidden] { display: none; }
+  @media (max-width: 720px) { .consola { left: 12px; } .comp { grid-template-columns: auto 1fr; } .comp .marcas { grid-column: 2; } }
+</style>
 </head>
-<body class="oficina">
-<div id="escena"></div>
-<div id="etiquetas"></div>
+<body class="of2">
+<main>
+  <header class="cab vid">
+    <h1>EMILIA <small>oficina · centro de mando</small></h1>
+    <span class="estado medio" id="estado"><i></i><span>Conectando…</span></span>
+    <div class="chips" id="chips"></div>
+    <div class="acciones">
+      <button class="btn" id="bNoMolestar" title="No te escribe nada que no sea urgente">🔕 No molestar 2 h</button>
+      <button class="btn" id="bReiniciar" title="Reinicia a Emilia (unos segundos)">↻ Reiniciar</button>
+      <button class="btn peligro" id="bApagar" title="La apaga del todo hasta que la prendas">⏻ Apagar</button>
+      <a class="btn" href="/oficina/3d.html" title="La oficina en 3D (más pesada)" style="text-decoration:none">3D</a>
+    </div>
+  </header>
 
-<header class="barra vidrio">
-  <div class="marca-os"><span class="glifo"></span><div><b>EMILIA</b><span>OS · centro de mando</span></div></div>
-  <div class="chips" id="chips"></div>
-  <div class="metricas" id="metricas"></div>
-</header>
+  <nav class="tabs" id="tabs">
+    <button data-t="equipo" class="on">Equipo</button>
+    <button data-t="pruebas">Pruebas</button>
+    <button data-t="pulso">Lo que pasa</button>
+  </nav>
 
-<section class="pulso vidrio" id="pulso"><div class="tit">Pulso del equipo</div><div class="lista" id="pulsoLista"></div></section>
+  <section id="vEquipo">
+    <div class="bloque vid" id="aprobaciones" hidden><h2>Esperando tu OK</h2><div id="aprobLista"></div></div>
+    <div class="grid" id="grid"></div>
+  </section>
 
-<section class="mando">
-  <div class="comms vidrio" id="comms" hidden></div>
-  <form class="consola vidrio" id="consola" autocomplete="off">
-    <span class="prompt">›</span>
-    <input id="pedido" placeholder="Pídele algo a la oficina…  (Emilia lo reparte)" />
-    <button type="submit" class="enviar" title="Enviar">⏎</button>
-  </form>
-</section>
+  <section id="vPruebas" hidden>
+    <div class="bloque vid">
+      <h2>Modo pruebas</h2>
+      <div class="ayuda">Apaga lo que no estés probando (no se borra nada: solo se inactiva). Prueba una cosa a la vez y márcala ✅ si funcionó o ❌ si falló, con una nota de qué pasó. Lo apagado no corre ni atiende: si le pides algo a un agente apagado, Emilia te dice que está apagado.</div>
+      <div class="progreso" id="barra"></div>
+      <div class="leyenda" id="leyenda"></div>
+      <div class="acciones" style="margin-top:12px">
+        <button class="btn" data-m="fondo:0">Apagar todo lo de fondo</button>
+        <button class="btn" data-m="agente:0">Apagar todos los agentes (menos Emilia)</button>
+        <button class="btn ok" data-m="todo:1">Prender todo</button>
+        <button class="btn" id="bReiniciarMarcas">Borrar marcas ✅/❌</button>
+      </div>
+    </div>
+    <div class="bloque vid"><h2>Agentes</h2><div id="compAgentes"></div></div>
+    <div class="bloque vid"><h2>Funciones de fondo (lo que corre solo)</h2><div id="compFondo"></div></div>
+  </section>
 
-<div class="controles vidrio">
-  <button id="bGiro" title="Giro 360°">⟳ <span>360°</span></button>
-  <button id="bVista" title="Volver a la vista general">◎</button>
-  <button id="bEtiquetas" title="Mostrar u ocultar nombres">Aa</button>
-</div>
+  <section id="vPulso" hidden>
+    <div class="bloque vid"><h2>Encargos abiertos</h2><div id="encargos"></div></div>
+    <div class="bloque vid"><h2>Últimos pasos del equipo</h2><div id="pulso"></div></div>
+  </section>
+</main>
 
-<aside class="estacion vidrio" id="estacion" hidden>
-  <button class="cerrar" id="cerrarEst" title="Cerrar">✕</button>
-  <div id="estCont"></div>
+<aside class="lado vid" id="lado" hidden>
+  <div class="lcab" id="lcab"></div>
+  <div class="ltabs" id="ltabs"></div>
+  <div class="lcuerpo" id="lcuerpo"></div>
+  <form class="chat-in" id="lchat" hidden autocomplete="off"><input class="entrada" placeholder="Escríbele…" /><button class="btn">Enviar</button></form>
 </aside>
 
-<div class="cargando" id="cargando"><div class="anillo"></div><div>Iniciando la oficina…</div></div>
-<script type="module" src="/oficina/oficina.js"></script>
+<div class="consola vid">
+  <div class="respuesta" id="resp" hidden></div>
+  <form id="consola" autocomplete="off">
+    <input class="entrada" id="pedido" placeholder="Háblale a Emilia…" />
+    <button class="btn" type="submit">Enviar</button>
+  </form>
+</div>
+
+<div class="velo" id="velo" hidden><div><div class="anillo"></div><div id="veloTxt">Reiniciando…</div></div></div>
+<div class="toast vid" id="toast" hidden></div>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const api = async (u, op) => { const r = await fetch(u, op); const d = await r.json().catch(() => ({})); if (!r.ok) throw new Error(d.error || `HTTP ${r.status}`); return d; };
+const post = (u, b) => api(u, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(b || {}) });
+const hora = (t) => new Date(t).toLocaleTimeString("es-CO", { hour: "2-digit", minute: "2-digit" });
+const hace = (t) => { const m = (Date.now() - new Date(t)) / 60000; return m < 1 ? "ahora" : m < 60 ? `hace ${Math.round(m)} min` : m < 1440 ? `hace ${Math.round(m / 60)} h` : `hace ${Math.round(m / 1440)} d`; };
+const tiempo = (s) => s < 60 ? `${s} s` : s < 3600 ? `${Math.round(s / 60)} min` : s < 86400 ? `${(s / 3600).toFixed(1)} h` : `${(s / 86400).toFixed(1)} d`;
+const COLOR = { trabajando: "#5ee7ff", esperando: "#fbbf24", reunion: "#a78bfa", inactivo: "#5f7a90", error: "#f87171", pausado: "#5f7a90" };
+const TXT = { trabajando: "Trabajando", esperando: "Espera tu OK", reunion: "En misión", inactivo: "Libre", error: "Su última tarea falló", pausado: "Pausado" };
+function toast(t, ms = 3500) { const x = $("#toast"); x.textContent = t; x.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => (x.hidden = true), ms); }
+
+let E = null, S = null, C = [], vista = "equipo", lado = null, ladoTab = "ahora", ladoDatos = null;
+
+// ── Pestañas ──
+$("#tabs").onclick = (ev) => { const b = ev.target.closest("button"); if (!b) return; vista = b.dataset.t; for (const x of $("#tabs").children) x.classList.toggle("on", x === b); pintarVista(); };
+function pintarVista() { $("#vEquipo").hidden = vista !== "equipo"; $("#vPruebas").hidden = vista !== "pruebas"; $("#vPulso").hidden = vista !== "pulso"; if (vista === "pruebas") cargarComp(); if (vista === "pulso" && E) cargarEncargos(); }
+
+// ── Estado del sistema ──
+async function cargarSistema() {
+  try {
+    S = await api("/api/sistema/estado");
+    const el = $("#estado"); el.className = "estado" + (S.caidas24h ? " medio" : "");
+    el.querySelector("span").textContent = `Prendida · ${tiempo(S.arriba_seg)}${S.vigia ? "" : " · sin vigía"}${S.caidas24h ? ` · ${S.caidas24h} caída(s) hoy` : ""}`;
+    el.title = `versión ${S.version || "?"} · pid ${S.pid}`;
+    const nm = $("#bNoMolestar");
+    if (S.no_molestar_hasta) { nm.textContent = `🔕 Hasta ${hora(S.no_molestar_hasta)} · quitar`; nm.classList.add("on"); } else { nm.textContent = "🔕 No molestar 2 h"; nm.classList.remove("on"); }
+    $("#bReiniciar").disabled = !S.vigia;
+    const n = S.componentes.apagados; $("#tabs [data-t=pruebas]").innerHTML = `Pruebas${n ? `<span class="num">${n} apagado(s)</span>` : ""}`;
+  } catch { const el = $("#estado"); el.className = "estado mal"; el.querySelector("span").textContent = "Apagada o sin respuesta"; }
+}
+
+// ── Oficina ──
+async function cargar() {
+  try { E = await api("/api/oficina/estado"); } catch { return; }
+  if (!C.length) await cargarComp(true);
+  const r = E.resumen;
+  $("#chips").innerHTML = [
+    `<span class="chip">Hoy <b>${r.tareasHoy}</b> tareas${r.exitoHoy != null ? ` · <b>${r.exitoHoy}%</b> bien` : ""}</span>`,
+    `<span class="chip">Gasto <b>$${Number(r.gastoHoy).toFixed(2)}</b></span>`,
+    `<span class="chip">Encargos <b>${r.encargosAbiertos}</b></span>`,
+    E.aprobaciones.length ? `<span class="chip" style="border-color:rgba(251,191,36,.6)">Esperan tu OK <b>${E.aprobaciones.length}</b></span>` : "",
+    E.alma ? `<span class="chip" style="color:${E.alma.color}" title="${esc(E.alma.causa || "")}">Emilia: ${esc(E.alma.descripcion)}</span>` : "",
+  ].join("");
+  const off = new Set(C.filter((c) => !c.activo).map((c) => c.id));
+  $("#grid").innerHTML = E.agentes.map((a) => {
+    const apagado = !a.admin && off.has(`agente:${a.nombre.toLowerCase()}`);
+    const est = apagado ? "pausado" : a.estado;
+    return `<div class="ag vid${apagado ? " apagado" : ""}" data-id="${a.id}" style="--c:${a.color}">
+      ${apagado ? `<span class="badge-pr">apagado</span>` : ""}
+      <div class="fila"><div class="av">${esc(a.nombre[0])}</div><div><h3>${esc(a.nombre)}</h3><div class="puesto">${esc(a.puesto || (a.admin ? "Administradora" : ""))}</div></div></div>
+      <span class="pill" style="color:${COLOR[est]}"><i></i>${apagado ? "Apagado (pruebas)" : TXT[est]}</span>
+      <div class="act">${esc(apagado ? "No atiende hasta que lo prendas en Pruebas." : a.actividad || a.tarea || "")}</div>
+      <div class="hoy">hoy ${a.hoy.tareas} tareas · ${a.hoy.fallidas} fallas · $${a.hoy.usd.toFixed(2)}${a.encargos ? ` · ${a.encargos} encargo(s)` : ""}</div></div>`;
+  }).join("");
+  $("#grid").querySelectorAll(".ag").forEach((d) => (d.onclick = () => abrir(d.dataset.id)));
+  const ap = E.aprobaciones;
+  $("#aprobaciones").hidden = !ap.length;
+  $("#aprobLista").innerHTML = ap.map((x) => `<div class="aprob"><div class="tx"><div class="t1">✋ ${esc(x.agente || "")}: ${esc(x.titulo)}</div><div class="t2">${esc(x.detalle || "")}</div></div>
+    <button class="btn chico ok" data-ap="${x.id}" data-v="1">Aprobar</button><button class="btn chico peligro" data-ap="${x.id}" data-v="0">Rechazar</button></div>`).join("");
+  $("#aprobLista").querySelectorAll("[data-ap]").forEach((b) => (b.onclick = () => resolver(b.dataset.ap, b.dataset.v === "1", b)));
+  $("#pulso").innerHTML = E.pulso.map((p) => `<div class="linea" style="--c:${p.color}"><span class="h">${hora(p.t)}</span><span class="q">${esc(p.agente)}</span><span>${esc(p.texto)}<small>${esc(String(p.detalle || "").slice(0, 180))}</small></span></div>`).join("") || `<div class="vacio">Nada todavía.</div>`;
+  if (vista === "pulso") cargarEncargos();
+  if (lado) cargarLado(false);
+}
+async function cargarEncargos() {
+  const xs = [];
+  for (const a of E.agentes.filter((a) => a.encargos)) { try { const d = await api(`/api/oficina/agente/${a.id}`); xs.push(...d.encargos.filter((e) => ["en_curso", "esperando_jefe"].includes(e.estado)).map((e) => ({ ...e, agente: a.nombre }))); } catch {} }
+  $("#encargos").innerHTML = xs.map((e) => `<div class="tarj"><div class="t1">${e.estado === "en_curso" ? "🔄" : "✋"} E-${e.id.slice(0, 4)} · ${esc(e.agente)} · ${hace(e.creado_en)}</div><div class="t2">${esc(String(e.tarea).split("\n")[0].slice(0, 200))}</div>
+    <button class="btn chico peligro" style="margin-top:6px" data-can="${e.id.slice(0, 8)}">Cancelar</button></div>`).join("") || `<div class="vacio">Ningún encargo abierto.</div>`;
+  $("#encargos").querySelectorAll("[data-can]").forEach((b) => (b.onclick = () => cancelar(b.dataset.can, b)));
+}
+async function cancelar(ref, b) { b.disabled = true; try { const r = await post(`/api/encargos/${ref}/cancelar`); toast(r.mensaje); } catch (e) { toast(e.message); } cargar(); }
+async function resolver(id, ok, b) { b.disabled = true; try { await post(`/api/aprobaciones/${id}/resolver`, { aprobada: ok }); toast(ok ? "Aprobado." : "Rechazado."); } catch (e) { toast(e.message); } cargar(); }
+
+// ── Pruebas ──
+async function cargarComp(silencioso) {
+  try { C = await api("/api/componentes"); } catch (e) { if (!silencioso) toast(e.message); return; }
+  if (silencioso && vista !== "pruebas") return;
+  const tot = C.length, ok = C.filter((c) => c.prueba === "ok").length, fa = C.filter((c) => c.prueba === "falla").length, off = C.filter((c) => !c.activo).length;
+  $("#barra").innerHTML = `<div class="ok" style="width:${ok / tot * 100}%"></div><div class="falla" style="width:${fa / tot * 100}%"></div>`;
+  $("#leyenda").innerHTML = `<span>✅ ${ok} funcionan</span><span>❌ ${fa} fallan</span><span>⏳ ${tot - ok - fa} por probar</span><span>⏻ ${off} apagado(s)</span>`;
+  const fila = (c) => `<div class="comp${c.activo ? "" : " apagado"}${c.prueba === "falla" ? " falla" : c.prueba === "ok" ? " okk" : ""}" data-id="${c.id}">
+    <label class="sw" title="${c.activo ? "Prendido: clic para apagar" : "Apagado: clic para prender"}"><input type="checkbox" ${c.activo ? "checked" : ""} ${c.id === "agente:emilia" ? "disabled" : ""} /><span></span></label>
+    <div><div class="nom">${esc(c.nombre)}${c.tipo === "fondo" ? ` <span style="color:var(--h-muted);font-size:12px">· ${esc(c.agente)}</span>` : ""}<small>${esc(c.que)}${c.probado_en ? ` · marcado ${hace(c.probado_en)}` : ""}</small></div>
+      <input class="nota" placeholder="Nota (qué probaste, qué pasó)…" value="${esc(c.nota)}" /></div>
+    <div class="marcas"><button class="btn chico${c.prueba === "ok" ? " ok" : ""}" data-p="ok" title="Funciona">✅</button><button class="btn chico${c.prueba === "falla" ? " peligro" : ""}" data-p="falla" title="Falla">❌</button></div></div>`;
+  $("#compAgentes").innerHTML = C.filter((c) => c.tipo === "agente").map(fila).join("");
+  const grupos = {}; for (const c of C.filter((c) => c.tipo === "fondo")) (grupos[c.agente] ||= []).push(c);
+  $("#compFondo").innerHTML = Object.entries(grupos).map(([ag, xs]) => `<div class="grupo-t">${esc(ag)}</div>${xs.map(fila).join("")}`).join("");
+  document.querySelectorAll(".comp").forEach((el) => {
+    const id = el.dataset.id;
+    el.querySelector("input[type=checkbox]").onchange = (ev) => cambiar(id, { activo: ev.target.checked });
+    el.querySelector(".nota").onchange = (ev) => cambiar(id, { nota: ev.target.value }, true);
+    el.querySelectorAll("[data-p]").forEach((b) => (b.onclick = () => { const c = C.find((x) => x.id === id); cambiar(id, { prueba: c.prueba === b.dataset.p ? "pendiente" : b.dataset.p }); }));
+  });
+}
+async function cambiar(id, cambios, quieto) {
+  try { await post(`/api/componentes/${encodeURIComponent(id)}`, cambios); if (!quieto) toast("activo" in cambios ? (cambios.activo ? "Prendido." : "Apagado (no se borró nada).") : "Guardado."); } catch (e) { toast(e.message); }
+  await cargarComp(); cargarSistema(); if (E) cargar();
+}
+document.querySelectorAll("[data-m]").forEach((b) => (b.onclick = async () => {
+  const [tipo, act] = b.dataset.m.split(":");
+  if (!confirm(act === "1" ? "¿Prender todo?" : `¿Apagar ${tipo === "fondo" ? "todas las funciones de fondo" : "todos los agentes menos Emilia"}?`)) return;
+  try { const r = await post("/api/componentes/masivo", { tipo, activo: act === "1" }); toast(`${r.cambiados} cambiados.`); } catch (e) { toast(e.message); }
+  cargarComp(); cargarSistema();
+}));
+$("#bReiniciarMarcas").onclick = async () => { if (!confirm("¿Borrar todas las marcas ✅/❌ y notas para empezar otra ronda?")) return; await post("/api/componentes/reiniciar-pruebas"); cargarComp(); };
+
+// ── Control ──
+async function esperarVuelta(txt) {
+  $("#velo").hidden = false; $("#veloTxt").textContent = txt;
+  const t0 = Date.now(); let cayo = false;
+  for (;;) {
+    await new Promise((r) => setTimeout(r, 2000));
+    const vivo = await fetch("/api/salud").then((r) => r.ok).catch(() => false);
+    if (!vivo) cayo = true;
+    if (vivo && (cayo || Date.now() - t0 > 20000)) break;
+    if (Date.now() - t0 > 180000) { $("#veloTxt").textContent = "Tarda más de lo normal. En la terminal: npm run estado"; return; }
+  }
+  $("#velo").hidden = true; toast("De vuelta ✔"); cargarSistema(); cargar();
+}
+$("#bReiniciar").onclick = async () => {
+  if (!confirm("¿Reiniciar a Emilia? Tarda unos segundos; lo que esté a medias queda interrumpido.")) return;
+  try { await post("/api/sistema/reiniciar"); esperarVuelta("Reiniciando a Emilia…"); } catch (e) { toast(e.message, 6000); }
+};
+$("#bApagar").onclick = async () => {
+  if (!confirm("¿Apagar a Emilia del todo? No vuelve sola: para prenderla, en la terminal: npm run prender (o reinicia el PC).")) return;
+  try { await post("/api/sistema/apagar"); $("#velo").hidden = false; $("#veloTxt").innerHTML = "Emilia apagada.<br><br>Para prenderla, en una terminal en la carpeta de Emilia:<br><b>npm run prender</b>"; } catch (e) { toast(e.message); }
+};
+$("#bNoMolestar").onclick = async () => {
+  const quitar = !!S?.no_molestar_hasta;
+  try { await post("/api/sistema/no-molestar", { horas: quitar ? 0 : 2 }); toast(quitar ? "Vuelve a escribirte normal." : "No te escribe nada que no sea urgente por 2 h."); } catch (e) { toast(e.message); }
+  cargarSistema();
+};
+
+// ── Panel del agente ──
+async function abrir(id) { lado = id; ladoTab = "ahora"; $("#lado").hidden = false; history.replaceState(null, "", `?agente=${id}`); await cargarLado(true); }
+function cerrar() { lado = null; $("#lado").hidden = true; history.replaceState(null, "", location.pathname); }
+addEventListener("keydown", (e) => { if (e.key === "Escape" && lado) cerrar(); });
+async function cargarLado(forzar) {
+  if (!lado) return;
+  if (!forzar && ladoTab === "chat") return;   // no pisar lo que estás escribiendo
+  try { ladoDatos = await api(`/api/oficina/agente/${lado}`); } catch (e) { $("#lcuerpo").innerHTML = `<div class="vacio">${esc(e.message)}</div>`; return; }
+  pintarLado();
+}
+function pintarLado() {
+  const d = ladoDatos, a = d.agente, vivo = E?.agentes.find((x) => x.id === a.id);
+  const comp = C.find((c) => c.id === `agente:${a.nombre.toLowerCase()}`);
+  $("#lcab").innerHTML = `<div class="av" style="--c:${a.color}">${esc(a.nombre[0])}</div><div><h2>${esc(a.nombre)}</h2><div style="font-size:12px;color:var(--h-muted)">${esc(vivo ? TXT[vivo.estado] : "")}${vivo?.actividad ? ` · ${esc(vivo.actividad.slice(0, 60))}` : ""}</div></div>
+    ${comp && !a.admin ? `<label class="sw" style="margin-left:auto" title="Prender/apagar (modo pruebas)"><input type="checkbox" id="swLado" ${comp.activo ? "checked" : ""}/><span></span></label>` : ""}
+    <button class="cerrar" id="bCerrar" ${comp && !a.admin ? 'style="margin-left:8px"' : ""}>✕</button>`;
+  $("#bCerrar").onclick = cerrar;
+  const sw = $("#swLado"); if (sw) sw.onchange = () => cambiar(comp.id, { activo: sw.checked });
+  const tabs = [["ahora", "Ahora"], ["encargos", "Encargos"], ["historial", "Historial"], ["chat", "Hablarle"]];
+  $("#ltabs").innerHTML = tabs.map(([k, t]) => `<button data-t="${k}" class="${ladoTab === k ? "on" : ""}">${t}${k === "ahora" && d.aprobaciones.length ? " ●" : ""}</button>`).join("");
+  $("#ltabs").querySelectorAll("button").forEach((b) => (b.onclick = () => { ladoTab = b.dataset.t; pintarLado(); }));
+  const c = $("#lcuerpo"); $("#lchat").hidden = ladoTab !== "chat";
+  if (ladoTab === "ahora") {
+    c.innerHTML = `${d.aprobaciones.map((x) => `<div class="tarj" style="border-color:rgba(251,191,36,.5)"><div class="t1">✋ ${esc(x.titulo)}</div><div class="t2">${esc(x.detalle || "")}</div><div style="margin-top:6px;display:flex;gap:6px"><button class="btn chico ok" data-ap="${x.id}" data-v="1">Aprobar</button><button class="btn chico peligro" data-ap="${x.id}" data-v="0">Rechazar</button></div></div>`).join("")}
+      <div class="tarj"><div class="t1">Su misión</div><div class="t2">${esc(a.mision)}</div></div>
+      ${d.ahora.slice(0, 15).map((p) => `<div class="linea"><span class="h">${hora(p.creado_en)}</span><span>${esc(p.frase)}<small>${esc(String(p.detalle).slice(0, 200))}</small></span></div>`).join("") || `<div class="vacio">Nada en las últimas 6 horas.</div>`}`;
+    c.querySelectorAll("[data-ap]").forEach((b) => (b.onclick = () => resolver(b.dataset.ap, b.dataset.v === "1", b)));
+  } else if (ladoTab === "encargos") {
+    const ic = { en_curso: "🔄", esperando_jefe: "✋", hecho: "✅", fallido: "❌", cancelado: "🚫", reintentado: "🔁" };
+    c.innerHTML = d.encargos.map((e) => `<div class="tarj"><div class="t1">${ic[e.estado] || ""} E-${e.id.slice(0, 4)} · ${hace(e.creado_en)}</div><div class="t2">${esc(String(e.tarea).split("\n")[0].slice(0, 200))}${e.resultado ? `\n→ ${esc(e.resultado)}` : ""}</div>${["en_curso", "esperando_jefe"].includes(e.estado) ? `<button class="btn chico peligro" style="margin-top:6px" data-can="${e.id.slice(0, 8)}">Cancelar</button>` : ""}</div>`).join("") || `<div class="vacio">Sin encargos.</div>`;
+    c.querySelectorAll("[data-can]").forEach((b) => (b.onclick = () => cancelar(b.dataset.can, b)));
+  } else if (ladoTab === "historial") {
+    const ic = { completada: "✅", fallida: "❌", en_curso: "🔄", esperando_aprobacion: "✋" };
+    c.innerHTML = d.ejecuciones.map((e) => `<div class="tarj"><div class="t1">${ic[e.estado] || ""} ${hora(e.inicio)} · ${esc(e.origen)} · ${e.tool_calls ?? 0} herramientas</div>${e.respuesta ? `<div class="t2">${esc(e.respuesta)}</div>` : ""}</div>`).join("") || `<div class="vacio">Sin historial.</div>`;
+  } else {
+    c.innerHTML = `<div class="chat">${[...d.conversacion].reverse().map((m) => `<div class="m ${m.rol === "usuario" ? "u" : "a"}">${esc(m.contenido)}</div>`).join("") || `<div class="vacio">Escríbele directo a ${esc(a.nombre)}.</div>`}</div>`;
+    c.scrollTop = c.scrollHeight;
+  }
+}
+$("#lchat").onsubmit = async (ev) => {
+  ev.preventDefault(); const inp = $("#lchat input"), t = inp.value.trim(); if (!t || !lado) return;
+  inp.value = ""; inp.disabled = true;
+  const ch = $("#lcuerpo .chat"); if (ch) { ch.insertAdjacentHTML("beforeend", `<div class="m u">${esc(t)}</div><div class="m a">…</div>`); $("#lcuerpo").scrollTop = 1e9; }
+  try { await post(`/api/agentes/${lado}/chat`, { mensaje: t }); } catch (e) { toast(e.message); }
+  inp.disabled = false; inp.focus(); await cargarLado(true);
+};
+
+// ── Consola de Emilia ──
+$("#consola").onsubmit = async (ev) => {
+  ev.preventDefault(); const inp = $("#pedido"), t = inp.value.trim(); if (!t) return;
+  const admin = E?.agentes.find((a) => a.admin); if (!admin) return toast("No encuentro a Emilia.");
+  inp.value = ""; inp.disabled = true;
+  const r = $("#resp"); r.hidden = false; r.innerHTML = `<span class="quien">TÚ</span>${esc(t)}\n\n<span class="quien">EMILIA</span>…`;
+  try { const x = await post(`/api/agentes/${admin.id}/chat`, { mensaje: t }); r.innerHTML = `<span class="quien">TÚ</span>${esc(t)}\n\n<span class="quien">EMILIA${x.estado === "esperando_aprobacion" ? " · espera tu OK" : ""}</span>${esc(x.respuesta || "(sin respuesta)")}`; }
+  catch (e) { r.innerHTML = `<span class="quien">ERROR</span>${esc(e.message)}`; }
+  inp.disabled = false; inp.focus(); cargar();
+};
+
+// ── Arranque ──
+cargarSistema(); cargar();
+setInterval(cargar, 6000); setInterval(cargarSistema, 15000);
+const pedidoAg = new URLSearchParams(location.search).get("agente"); if (pedidoAg) setTimeout(() => abrir(pedidoAg), 300);
+</script>
 </body>
 </html>

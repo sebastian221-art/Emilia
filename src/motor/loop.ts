@@ -129,6 +129,13 @@ async function correrTareaInterna(agenteId: string, mensajeUsuario: string, op: 
   const ag = await obtenerAgente(agenteId);
   if (!ag) throw new Error("Agente no encontrado");
   if (ag.estado !== "activo") throw new Error(`El agente está en estado '${ag.estado}'. Activalo para que trabaje.`);
+  if (!ag.es_administrador) {
+    const { agenteActivo } = await import("./componentes.js");
+    if (!(await agenteActivo(ag.nombre))) {
+      const [ej0] = await query<{ id: string }>(`INSERT INTO ejecuciones (agente_id, estado, conversacion_id, origen, respuesta, fin) VALUES ($1,'fallida',$2,$3,'apagado (modo pruebas)',now()) RETURNING id`, [agenteId, op.conversacionId ?? null, op.origen || "panel"]);
+      return { ok: false, estado: "fallida", respuesta: `${ag.nombre} está apagado (modo pruebas). Préndelo en la oficina → Pruebas.`, ejecucionId: ej0.id, conversacionId: op.conversacionId ?? null, turnos: 0, toolCalls: 0, mensajesEnviados: [] };
+    }
+  }
   if (!process.env.GROQ_API_KEY) throw new Error("Falta GROQ_API_KEY en el .env de emilia. Agregala y reinicia el servidor.");
 
   if (cancelada(op.conversacionId)) {

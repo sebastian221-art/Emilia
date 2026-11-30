@@ -16,8 +16,10 @@ export interface ConfigIris {
   resumen_manana: string | null;                             // "07:00" o null
   resumen_noche: string | null;                              // "21:00" o null
   correo_avisar_desde: number;                               // importancia mínima para avisar al instante (1..5)
+  correo_silenciados: string[];                              // correos o dominios que NUNCA se avisan ("@ejemplo.com", "x@y.com")
+  no_molestar_hasta: string | null;                          // ISO: hasta cuándo no te escribe nada que no sea crítico
 }
-const POR_DEFECTO: ConfigIris = { silencio: null, personas_importantes: [], resumen_manana: "07:00", resumen_noche: null, correo_avisar_desde: 4 };
+const POR_DEFECTO: ConfigIris = { silencio: null, personas_importantes: [], resumen_manana: "07:00", resumen_noche: null, correo_avisar_desde: 4, correo_silenciados: [], no_molestar_hasta: null };
 
 let cache: { cfg: ConfigIris; t: number } | null = null;
 export async function configIris(): Promise<ConfigIris> {
@@ -45,7 +47,19 @@ export function ahoraBogota(fecha = new Date()): { h: number; m: number; dia: nu
 }
 const minutos = (hhmm: string) => { const [h, m] = hhmm.split(":").map(Number); return (h || 0) * 60 + (m || 0); };
 
+/** ¿Está activo el «no me molestes»? */
+export function noMolestar(cfg: ConfigIris, fecha = new Date()): boolean {
+  return !!cfg.no_molestar_hasta && Date.parse(cfg.no_molestar_hasta) > fecha.getTime();
+}
+/** «No me molestes» por N horas (0 = quitarlo). Lo usan el atajo de WhatsApp, la tool y la oficina. */
+export async function fijarNoMolestar(horas: number): Promise<string | null> {
+  const hasta = horas > 0 ? new Date(Date.now() + Math.min(horas, 72) * 3_600_000).toISOString() : null;
+  await guardarConfigIris({ no_molestar_hasta: hasta });
+  return hasta;
+}
+
 export function enSilencio(cfg: ConfigIris, fecha = new Date()): boolean {
+  if (noMolestar(cfg, fecha)) return true;
   if (!cfg.silencio?.desde || !cfg.silencio?.hasta) return false;
   const { h, m } = ahoraBogota(fecha), ahora = h * 60 + m, d = minutos(cfg.silencio.desde), a = minutos(cfg.silencio.hasta);
   return d <= a ? ahora >= d && ahora < a : ahora >= d || ahora < a;
@@ -77,6 +91,21 @@ async function enviar(texto: string, agente = "iris"): Promise<boolean> {
   return !!r.ok;
 }
 
+// ── «más»: el último aviso largo que se recortó, para dártelo completo si lo pides ──
+let completo: { texto: string; t: number } | null = null;
+export function guardarCompleto(texto: string) { completo = { texto, t: Date.now() }; }
+export function ultimoCompleto(): string | null { return completo && Date.now() - completo.t < 6 * 3_600_000 ? completo.texto : null; }
+
+/** Recorta un aviso a pocas líneas: por WhatsApp se lee como de una persona, no como un informe. */
+export function recortarAviso(texto: string, lineas = 4, max = 420): string {
+  const ls = texto.split("\n").filter((l, i, a) => l.trim() || (i > 0 && a[i - 1].trim()));
+  if (ls.length <= lineas && texto.length <= max) return texto;
+  guardarCompleto(texto);
+  let corto = ls.slice(0, lineas).join("\n");
+  if (corto.length > max) corto = corto.slice(0, max).replace(/\s+\S*$/, "") + "…";
+  return `${corto}\n_(di «más» si quieres el detalle)_`;
+}
+
 /** Aviso al jefe respetando las horas de silencio (lo crítico sale siempre). */
 /** agente: quién habla (su cuaderno guarda el contexto para que pueda seguir la conversación). */
 export async function avisarJefe(texto: string, nivel: "critico" | "normal" = "normal", origen = "iris", agente = "iris"): Promise<"enviado" | "diferido" | "fallo"> {
@@ -93,7 +122,7 @@ export async function avisarJefe(texto: string, nivel: "critico" | "normal" = "n
     await query(`INSERT INTO avisos_diferidos (texto, origen) VALUES ($1, $2)`, [texto, origen]);
     return "diferido";
   }
-  return (await enviar(texto, agente)) ? "enviado" : "fallo";
+  return (await enviar(nivel === "critico" ? texto : recortarAviso(texto), agente)) ? "enviado" : "fallo";
 }
 
 /** Al terminar el silencio, entrega lo guardado en UN mensaje. Lo llama el reloj cada minuto. */
@@ -103,7 +132,11 @@ export async function entregarDiferidos(): Promise<number> {
   const xs = await query<{ id: string; texto: string; creado_en: string }>(`SELECT id, texto, creado_en FROM avisos_diferidos WHERE enviado_en IS NULL AND NOT digesto ORDER BY creado_en`);
   if (!xs.length) return 0;
   const hora = (iso: string) => new Date(iso).toLocaleTimeString("es-CO", { timeZone: "America/Bogota", hour: "2-digit", minute: "2-digit" });
-  const texto = `🌙 *Mientras estabas en silencio* (${xs.length}):\n\n${xs.map((x) => `🕐 ${hora(x.creado_en)} · ${x.texto}`).join("\n\n")}`;
+  // Corto: una línea por aviso (el detalle se pide con «más» o «lee el correo #ref»).
+  const linea = (t: string) => t.replace(/\*/g, "").split("\n").filter((l) => l.trim()).slice(0, 2).join(" — ").slice(0, 160);
+  const lista = xs.slice(0, 8).map((x) => `• ${hora(x.creado_en)} ${linea(x.texto)}`).join("\n");
+  const texto = `🌙 Mientras no estabas (${xs.length}):\n${lista}${xs.length > 8 ? `\n…y ${xs.length - 8} más. Di «más» para verlos.` : ""}`;
+  guardarCompleto(xs.map((x) => `🕐 ${hora(x.creado_en)} · ${x.texto}`).join("\n\n"));
   if (await enviar(texto)) await query(`UPDATE avisos_diferidos SET enviado_en = now() WHERE id = ANY($1::uuid[])`, [xs.map((x) => x.id)]);
   return xs.length;
 }

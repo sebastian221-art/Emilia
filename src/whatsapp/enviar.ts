@@ -151,7 +151,17 @@ export async function descargarMedia(mediaId: string): Promise<{ ok: boolean; co
   } catch (e: any) { return { ok: false, error: e?.message || String(e) }; }
 }
 
+// Fallas de red o de Meta pasajeras (timeout, 5xx, 429): se reintenta hasta 2 veces antes de rendirse.
+const PASAJERO = /timeout|aborted|ETIMEDOUT|ECONNRESET|ENOTFOUND|EAI_AGAIN|fetch failed|socket|HTTP 5\d\d|HTTP 429|temporarily|try again/i;
 async function postMensaje(body: unknown): Promise<ResultadoEnvio> {
+  let r = await postMensajeUnaVez(body);
+  for (let i = 1; i <= 2 && !r.ok && PASAJERO.test(String(r.error || "")); i++) {
+    await new Promise((ok) => setTimeout(ok, i * 3000));
+    r = await postMensajeUnaVez(body);
+  }
+  return r;
+}
+async function postMensajeUnaVez(body: unknown): Promise<ResultadoEnvio> {
   let cfg; try { cfg = config(); } catch (e: any) { return { ok: false, error: e.message }; }
   try {
     const resp = await fetch(cfg.urlMensajes, {

@@ -16,7 +16,7 @@ import { avisarJefe, ahoraBogota } from "./avisos.js";
 import { estructurado } from "./correo.js";
 
 const cfg = () => ({
-  url: (process.env.ANY_URL || "").replace(/\/+$/, ""),
+  url: ((u) => (u && !/^https?:\/\//i.test(u) ? `https://${u}` : u))((process.env.ANY_URL || "").trim()).replace(/\/+$/, ""),   // «any.up.railway.app» también vale
   usuario: process.env.ANY_USUARIO || "",
   clave: process.env.ANY_CLAVE || "",
   modo: process.env.ANY_MODO ?? "produccion",
@@ -150,7 +150,7 @@ function evaluacionDirecta(t: any): any | null {
 }
 
 // ── Ciclo ─────────────────────────────────────────────────────────────────────
-interface EstadoAny { ultimo_ciclo?: string; ultimo_pico?: string; ultima_lentitud?: string; ultimo_informe?: string; ultimo_error_login?: string; error?: string | null }
+interface EstadoAny { ultimo_ciclo?: string; ultimo_pico?: string; ultima_lentitud?: string; ultimo_informe?: string; ultimo_error_login?: string; ultimo_fallos?: string; error?: string | null }
 async function estado(): Promise<EstadoAny> { const [f] = await query<{ valor: any }>(`SELECT valor FROM iris_config WHERE clave = 'any_estado'`); return f?.valor || {}; }
 async function guardarEstado(e: EstadoAny) { await query(`INSERT INTO iris_config (clave, valor) VALUES ('any_estado', $1) ON CONFLICT (clave) DO UPDATE SET valor = EXCLUDED.valor, actualizado_en = now()`, [JSON.stringify(e)]); }
 const hace = (iso: string | undefined, min: number) => !iso || Date.now() - new Date(iso).getTime() >= min * 60_000;
@@ -192,7 +192,7 @@ export async function revisarAny(op: { forzar?: boolean; avisar?: boolean } = {}
         if (e.veredicto === "mal") res.mal++;
       }
     }
-    if (op.avisar !== false && !primeraVez) res.avisos += await avisarFallos() + await avisarPicos(est);
+    if (op.avisar !== false && !primeraVez) { const nf = await avisarFallos(est); if (nf) est.ultimo_pico = new Date().toISOString(); res.avisos += nf + await avisarPicos(est); }   // un solo mensaje por ciclo
     est.error = null;
   } catch (e: any) {
     res.error = String(e?.message || e);
@@ -220,12 +220,18 @@ export const textoFallo = (f: any) => `• #${f.traza_id} ${f.cliente} preguntó
   ❌ ${f.problema || f.categoria}${f.respuesta_correcta ? `\n  ✅ Debió decir: ${recorta(f.respuesta_correcta, 200)}` : ""}${f.arreglo && f.arreglo !== "ninguno" ? `\n  🔧 ${f.arreglo === "conocimiento" ? "Falta/está mal en la base de conocimiento" : "Es del código (Sage)"}${f.sugerencia ? `: ${recorta(f.sugerencia, 160)}` : ""}` : ""}`;
 
 /** Respuestas concretas que salieron mal (gravedad ≥ 2), en UN mensaje. */
-async function avisarFallos(): Promise<number> {
+// Lo grave (3) sale al instante; lo de gravedad 2 se junta y sale como mucho cada 3 h. Siempre corto.
+async function avisarFallos(est: EstadoAny = {}): Promise<number> {
+  const [g] = await query<{ graves: number; n: number }>(`SELECT count(*) FILTER (WHERE gravedad >= 3)::int AS graves, count(*)::int AS n FROM any_evaluaciones WHERE NOT avisado AND veredicto = 'mal' AND gravedad >= 2`);
+  if (!g?.n) { await query(`UPDATE any_evaluaciones SET avisado = true WHERE NOT avisado`); return 0; }
+  if (!g.graves && !hace(est.ultimo_fallos, 180)) return 0;   // esperan juntas al próximo aviso
   const fs = await query<any>(`UPDATE any_evaluaciones SET avisado = true WHERE NOT avisado AND veredicto = 'mal' AND gravedad >= 2 RETURNING *`);
   await query(`UPDATE any_evaluaciones SET avisado = true WHERE NOT avisado`);
   if (!fs.length) return 0;
   fs.sort((a, b) => b.gravedad - a.gravedad);
-  await avisarJefe(`🤖 *Any respondió mal ${fs.length === 1 ? "una vez" : `${fs.length} veces`}*\n${fs.slice(0, 3).map(textoFallo).join("\n")}${fs.length > 3 ? `\n…y ${fs.length - 3} más (pídeme "fallos de Any").` : ""}\n\nNo toco a Any sin tu OK. Puedo agregar el dato que falta o pasarle lo de código a Sage.`, "normal", "any");
+  const f = fs[0];
+  est.ultimo_fallos = new Date().toISOString();
+  await avisarJefe(`🤖 Any respondió mal ${fs.length === 1 ? "una vez" : `${fs.length} veces`}. La peor: ${f.cliente} preguntó "${recorta(f.pregunta, 90)}" y ${recorta(f.problema || f.categoria, 110).replace(/[.\s]+$/, "")}.\nDi «fallos de Any» para verlas.`, "normal", "any");
   return 1;
 }
 
@@ -239,12 +245,12 @@ async function avisarPicos(est: EstadoAny): Promise<number> {
     FROM any_evaluaciones WHERE fecha > now() - interval '7 days' AND fecha <= now() - interval '1 hour' AND veredicto <> 'omitida'`);
   const tasaH = h.total ? h.mal / h.total : 0, tasaS = s.total ? s.mal / s.total : 0;
   if (h.total >= 6 && tasaH >= Math.max(0.3, 2 * tasaS) && hace(est.ultimo_pico, 180)) {
-    await avisarJefe(`📉 *Any está respondiendo mal más de lo normal*: ${h.mal} de ${h.total} en la última hora (${Math.round(tasaH * 100)} %; su semana va en ${Math.round(tasaS * 100)} %).\n¿Cambió algo? (un despliegue, datos borrados, la IA de Any). Pídeme "fallos de Any" para ver cuáles.`, "normal", "any");
+    await avisarJefe(`📉 Any anda fallando más de lo normal: ${h.mal} de ${h.total} en la última hora (su semana va en ${Math.round(tasaS * 100)} %). ¿Cambió algo? Di «fallos de Any» para verlas.`, "normal", "any");
     est.ultimo_pico = new Date().toISOString(); n++;
   }
   const limite = Math.max(15_000, 3 * (s.p50 || 0));
   if (h.con_ms >= 5 && h.p95 > limite && hace(est.ultima_lentitud, 180)) {
-    await avisarJefe(`🐢 *Any está lento*: el 5 % más lento de la última hora tardó ${Math.round(h.p95 / 1000)} s o más${s.p50 ? ` (normalmente responde en ~${Math.round(s.p50 / 1000)} s)` : ""}. Los clientes esperan.`, "normal", "any");
+    await avisarJefe(`🐢 Any está lento: hasta ${Math.round(h.p95 / 1000)} s por respuesta en la última hora${s.p50 ? ` (normal ~${Math.round(s.p50 / 1000)} s)` : ""}.`, "normal", "any");
     est.ultima_lentitud = new Date().toISOString(); n++;
   }
   return n;

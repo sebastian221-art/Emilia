@@ -247,6 +247,10 @@ async function procesarEntrante(m: any) {
       const rc = await atajoCambios(texto);
       if (rc) { await entregarTexto(conv, rc); return; }
       // «sube el tope a 15» / «quita el tope»: el tope global de gasto (funciona aunque el tope esté agotado)
+      // «no me molestes por 2 horas» / «ya puedes escribirme» / «más» / «cancela E-1a2b»
+      const { atajoJefe } = await import("../motor/atajos.js");
+      const rj = await atajoJefe(texto);
+      if (rj) { await entregarTexto(conv, rj); return; }
       const { atajoTope } = await import("../seguridad/gasto.js");
       const rt = await atajoTope(texto);
       if (rt) { await entregarTexto(conv, rt); return; }

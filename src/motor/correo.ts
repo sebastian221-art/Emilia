@@ -129,7 +129,16 @@ function esPersonaImportante(cfg: ConfigIris, correo: string | null, nombre: str
 
 export const refCorreo = (id: string) => `#${id.slice(0, 5)}`;
 
+/** Aviso de correo CORTO (1–3 líneas), como te lo diría una persona. El detalle: «lee el correo #ref». */
 export function textoAviso(f: FilaCorreo): string {
+  const quien = f.quien || f.de_nombre || f.de_correo;
+  const resumen = String(f.resumen || "").split(/\n|(?<=[.!?])\s/)[0].slice(0, 160);
+  const accion = f.acciones[0] ? `\n👉 ${f.acciones[0].que}${f.acciones[0].fecha_limite ? ` (antes del ${f.acciones[0].fecha_limite})` : ""}` : "";
+  return `📧 *${quien}*: ${f.asunto || "(sin asunto)"}${resumen ? ` — ${resumen}` : ""} ${refCorreo(f.id)}${accion}${f.alerta_seguridad ? `\n⚠️ ${f.alerta_seguridad}` : ""}`;
+}
+
+/** El aviso largo (cuando pides el detalle). */
+export function textoAvisoLargo(f: FilaCorreo): string {
   const adj = f.adjuntos.length ? `\n📎 ${f.adjuntos.map((a) => `${a.nombre}${a.resumen ? `: ${a.resumen}` : ""}`).join("\n📎 ")}` : "";
   const acc = f.acciones.length ? `\n👉 ${f.acciones.map((a) => `${a.que}${a.fecha_limite ? ` (antes del ${a.fecha_limite})` : ""}`).join("\n👉 ")}` : "";
   const fechas = f.fechas.length ? `\n📅 ${f.fechas.map((x) => `${x.titulo}: ${new Date(x.inicio).toLocaleString("es-CO", { timeZone: "America/Bogota", weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}`).join("\n📅 ")}` : "";
@@ -183,13 +192,23 @@ export async function procesarMensaje(cuenta: string, direccion: "recibido" | "e
   if (direccion === "recibido" && op.avisar !== false) {
     // Fraude que llegó a la bandeja de entrada (Gmail no lo mandó a Spam): siempre se avisa, aunque el modelo lo llame spam.
     const fraude = !!a.alerta_seguridad;
+    const correoDe = (de?.address || "").toLowerCase();
+    const silenciado = (cfg.correo_silenciados || []).some((s) => { const x = String(s).toLowerCase().trim(); return x && (x.startsWith("@") ? correoDe.endsWith(x) : x.includes("@") ? correoDe === x : correoDe.endsWith("@" + x) || correoDe.endsWith("." + x)); });
+    // Boletines y listas de correo (traen List-Unsubscribe): nunca se avisan, salvo que sea alguien importante.
+    const boletin = !vip && (!!m.headers?.get?.("list-unsubscribe") || /no-?reply|newsletter|boletin|marketing|news@|info@/i.test(correoDe)) && a.categoria !== "urgente" && a.categoria !== "seguridad";
+    if (!fraude && (silenciado || boletin)) {
+      await query(`UPDATE correos SET estado = 'archivado' WHERE id = $1`, [f.id]);
+      f.estado = "archivado";
+    } else {
+    const { fondoActivo } = await import("./componentes.js");
     const urgenteYa = fraude || a.categoria === "urgente" || (a.importancia || 0) >= cfg.correo_avisar_desde || vip;
-    if (urgenteYa && (fraude || !["promocion", "spam"].includes(a.categoria))) {
+    if (urgenteYa && (fraude || !["promocion", "spam"].includes(a.categoria)) && (fraude || (await fondoActivo("correo")))) {
       const r = await avisarJefe(textoAviso(f), !fraude && (a.importancia >= 5 || a.categoria === "urgente") ? "critico" : "normal", "correo");
       await query(`UPDATE correos SET estado = 'avisado', avisado_en = now() WHERE id = $1`, [f.id]);
       f.estado = "avisado"; void r;
     } else if (!["promocion", "spam"].includes(a.categoria)) {
       await query(`UPDATE correos SET estado = 'en_resumen' WHERE id = $1 AND estado = 'nuevo'`, [f.id]);
+    }
     }
   }
   // Fechas y compromisos → agenda (si el módulo existe).

@@ -47,8 +47,16 @@ export async function seguimientoEncargos(): Promise<{ demorados: number; reinte
   await sincronizarEncargos();
   let demorados = 0, reintentados = 0;
   // Demorado: más del doble de su p90 de las últimas 2 semanas (mínimo 20 min; Sage y System trabajan más largo).
-  const xs = await query<any>(`SELECT e.*, COALESCE((SELECT max(seg_p90) FROM sys_metricas m WHERE m.agente = e.agente AND m.dia > now() - interval '14 days'), 0) AS p90 FROM encargos e WHERE e.estado = 'en_curso' AND NOT e.avisado_demora`);
   const { avisarJefe } = await import("./avisos.js");
+  // Trabados de verdad: más de 60 min (Sage/System 3 h) y 30 min sin hacer nada → se cancelan solos, con un aviso corto.
+  const viejos = await query<any>(`SELECT e.* FROM encargos e WHERE e.estado = 'en_curso' AND e.creado_en < now() - (CASE WHEN e.agente ~* '^(sage|system)$' THEN interval '180 minutes' ELSE interval '60 minutes' END)`);
+  for (const e of viejos) {
+    const [act] = await query<{ t: string | null }>(`SELECT max(p.creado_en) AS t FROM pasos p JOIN ejecuciones x ON x.id = p.ejecucion_id WHERE x.conversacion_id = $1 AND x.inicio >= $2`, [e.conv_delegacion, e.creado_en]);
+    if (act?.t && Date.now() - +new Date(act.t) < 30 * 60_000) continue;   // sigue moviéndose: no se toca
+    await cancelarEncargo(e.id, "se trabó (mucho tiempo sin avanzar)").catch(() => {});
+    await avisarJefe(`🧹 Cancelé ${refEncargo(e.id)} de ${e.agente}: llevaba mucho sin avanzar. Si lo necesitas: «reintenta ${refEncargo(e.id)}».`, "normal", "emilia", "emilia");
+  }
+  const xs = await query<any>(`SELECT e.*, COALESCE((SELECT max(seg_p90) FROM sys_metricas m WHERE m.agente = e.agente AND m.dia > now() - interval '14 days'), 0) AS p90 FROM encargos e WHERE e.estado = 'en_curso' AND NOT e.avisado_demora`);
   for (const e of xs) {
     const min = (Date.now() - +new Date(e.creado_en)) / 60_000;
     const limite = Math.max(/^(sage|system)$/i.test(e.agente) ? 90 : 20, (Number(e.p90) * 2) / 60);
@@ -56,13 +64,29 @@ export async function seguimientoEncargos(): Promise<{ demorados: number; reinte
     const [act] = await query<{ t: string | null }>(`SELECT max(p.creado_en) AS t FROM pasos p JOIN ejecuciones x ON x.id = p.ejecucion_id WHERE x.conversacion_id = $1 AND x.inicio >= $2`, [e.conv_delegacion, e.creado_en]);
     const quieto = act?.t ? Math.round((Date.now() - +new Date(act.t)) / 60_000) : null;
     await query(`UPDATE encargos SET avisado_demora = true WHERE id = $1`, [e.id]);
-    await avisarJefe(`⏳ ${e.agente} lleva ${Math.round(min)} min con ${refEncargo(e.id)}: «${String(e.tarea).slice(0, 120)}»${quieto != null ? ` (última actividad hace ${quieto} min${quieto > 20 ? ", puede estar trabado" : ""})` : ""}. Si quieres lo paro con «para» o le pregunto cómo va.`, "normal", "emilia", "emilia");
+    await avisarJefe(`⏳ ${e.agente} lleva ${Math.round(min)} min con ${refEncargo(e.id)}: «${String(e.tarea).slice(0, 120)}»${quieto != null ? ` (última actividad hace ${quieto} min${quieto > 20 ? ", puede estar trabado" : ""})` : ""}. Si quieres: «cancela ${refEncargo(e.id)}».`, "normal", "emilia", "emilia");
     demorados++;
   }
   // Fallas pasajeras: un reintento solo.
   const fs = await query<any>(`SELECT * FROM encargos WHERE estado = 'fallido' AND intentos < 2 AND terminado_en > now() - interval '30 minutes' AND resultado ~* $1`, [TRANSITORIO.source]);
   for (const e of fs) { await reintentarEncargo(e.id, true).catch(() => {}); reintentados++; }
   return { demorados, reintentados };
+}
+
+/** Cancela un encargo de verdad: lo que corre se detiene en su siguiente paso y su resultado ya no te llega. */
+export async function cancelarEncargo(ref: string, motivo = "lo cancelaste"): Promise<string> {
+  const id = String(ref).trim().replace(/^e-/i, "").toLowerCase();
+  if (!/^[0-9a-f][0-9a-f-]{2,}$/.test(id)) throw new Error("Dame la referencia del encargo (E-xxxx).");
+  const [e] = await query<any>(`SELECT * FROM encargos WHERE id::text LIKE $1 || '%' ORDER BY creado_en DESC LIMIT 1`, [id]);
+  if (!e) throw new Error(`No encuentro el encargo E-${id}.`);
+  if (!["en_curso", "esperando_jefe"].includes(e.estado)) return `${refEncargo(e.id)} ya estaba ${e.estado}.`;
+  const { solicitarCancelacion } = await import("./cancelacion.js");
+  if (e.conv_delegacion) solicitarCancelacion(e.conv_delegacion, 2 * 3_600_000);
+  await query(`UPDATE encargos SET estado = 'cancelado', resultado = $2, terminado_en = now(), actualizado_en = now() WHERE id = $1`, [e.id, `cancelado: ${motivo}`]);
+  if (e.ejecucion_id || e.conv_delegacion) await query(`UPDATE ejecuciones SET estado = 'fallida', respuesta = 'cancelada', fin = now() WHERE estado IN ('en_curso','esperando_aprobacion') AND (id = $1 OR conversacion_id = $2)`, [e.ejecucion_id, e.conv_delegacion]).catch(() => {});
+  await query(`UPDATE aprobaciones SET estado = 'rechazada', resuelto_en = now() WHERE estado = 'pendiente' AND agente_ejecucion_id IN (SELECT id FROM ejecuciones WHERE conversacion_id = $1)`, [e.conv_delegacion]).catch(() => {});
+  if (e.mision_id) avanzarMision(e.mision_id).catch(() => {});
+  return `🚫 Cancelé ${refEncargo(e.id)} (${e.agente}: ${String(e.tarea).split("\n")[0].slice(0, 80)}).`;
 }
 
 /** Vuelve a correr un encargo con el mismo agente (o con otro). */
@@ -84,6 +108,8 @@ export async function delegar(p: { agente: string; tarea: string; convPadre: str
   const [ag] = await query<any>(`SELECT id, nombre, estado FROM agentes WHERE lower(nombre) = lower($1) LIMIT 1`, [p.agente]);
   if (!ag) throw new Error(`No existe el agente ${p.agente}.`);
   if (ag.estado !== "activo") throw new Error(`${ag.nombre} está ${ag.estado}.`);
+  const { agenteActivo } = await import("./componentes.js");
+  if (!(await agenteActivo(ag.nombre))) throw new Error(`${ag.nombre} está apagado en modo pruebas (Sebastián lo apagó en la oficina para probar por partes). Hazlo tú si puedes, o dile que lo prenda.`);
   const { obtenerOCrearConversacion, guardarMensajeEn } = await import("../dominio/conversaciones.js");
   const { correrTarea } = await import("./loop.js");
   const { encolar } = await import("./cola.js");
@@ -97,6 +123,8 @@ export async function delegar(p: { agente: string; tarea: string; convPadre: str
     let r: any;
     try { r = await correrTarea(ag.id, p.tarea, { conversacionId: conv.id, origen: "api", contextoCanal: contexto, contaminada: p.contaminada || null }); }
     catch (err: any) { r = { ok: false, estado: "fallida", respuesta: `Error: ${err?.message || err}` }; }
+    const [ahora] = await query<{ estado: string }>(`SELECT estado FROM encargos WHERE id = $1`, [encargoId]);
+    if (ahora?.estado === "cancelado") { const { limpiarCancelacion } = await import("./cancelacion.js"); limpiarCancelacion(conv.id); return { ...r, ok: false, respuesta: "cancelada" }; }   // lo cancelaste: no te llega
     await cerrarEncargo(encargoId, r);
     if (!p.misionId || r.estado === "esperando_aprobacion") await entregarRespuesta(conv, r);   // la aprobación siempre le llega al jefe
     else await guardarMensajeEn(conv, "agente", String(r.respuesta || "")).catch(() => {});

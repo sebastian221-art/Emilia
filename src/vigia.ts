@@ -32,7 +32,7 @@ const esWin = process.platform === "win32";
 fs.mkdirSync(DATA, { recursive: true }); fs.mkdirSync(LOGS, { recursive: true });
 
 // ── Estado persistente (para que el servidor y Arca lo lean) ──
-interface EstadoVigia { inicio: string; pid?: number; reinicios: { t: string; motivo: string }[]; version: string | null; actualizacion?: { t: string; de: string; a: string; ok: boolean; detalle: string }; pendiente?: { hash: string; commits: number; avisado: string } }
+interface EstadoVigia { inicio: string; pid?: number; reinicios: { t: string; motivo: string }[]; version: string | null; actualizacion?: { t: string; de: string; a: string; ok: boolean; detalle: string }; pendiente?: { hash: string; commits: number; avisado: string }; apagadaEn?: string }
 let estado: EstadoVigia = (() => { try { return JSON.parse(fs.readFileSync(ESTADO, "utf8")); } catch { return { inicio: new Date().toISOString(), reinicios: [], version: null }; } })();
 estado.inicio = new Date().toISOString();
 estado.pid = process.pid;
@@ -100,8 +100,10 @@ function arrancar(motivo: string) {
 function detener(): Promise<void> {
   return new Promise((res) => {
     if (!hijo) return res();
-    const h = hijo; const fin = setTimeout(() => { matarArbol(h); }, 15_000);
-    h.once("exit", () => { clearTimeout(fin); res(); });
+    const h = hijo; const fin = setTimeout(() => { matarArbol(h); }, esWin ? 4_000 : 10_000);
+    const tope = setTimeout(() => res(), 20_000);   // nunca quedarse colgado esperando
+    h.once("exit", () => { clearTimeout(fin); clearTimeout(tope); res(); });
+    // En Windows un proceso sin ventana no atiende el cierre «amable» de taskkill: se intenta y a los 4 s se fuerza.
     if (esWin) matarArbol(h, false); else h.kill("SIGTERM");
   });
 }
@@ -218,7 +220,27 @@ export async function actualizar(): Promise<{ ok: boolean; detalle: string }> {
   } finally { actualizando = false; }
 }
 
+// «npm run reiniciar» / «npm run apagar» / botones de la oficina: dejan un archivo pedido y el vigía lo atiende.
+const PEDIDO_REINICIAR = path.join(DATA, "reiniciar.pedido");
+const PEDIDO_APAGAR = path.join(DATA, "apagar.pedido");
+async function revisarPedidosControl() {
+  if (fs.existsSync(PEDIDO_APAGAR)) {
+    try { fs.unlinkSync(PEDIDO_APAGAR); } catch {}
+    apagando = true; log("[vigía] Apagado pedido (npm run apagar u oficina). Hasta luego.");
+    estado.apagadaEn = new Date().toISOString(); guardar();
+    await detener(); process.exit(0);
+  }
+  if (fs.existsSync(PEDIDO_REINICIAR)) {
+    try { fs.unlinkSync(PEDIDO_REINICIAR); } catch {}
+    if (actualizando) return;
+    log("[vigía] Reinicio pedido.");
+    apagando = true; await detener(); apagando = false;
+    arrancar("reinicio pedido");
+  }
+}
+
 async function revisarPedido() {
+  await revisarPedidosControl();
   if (!fs.existsSync(PEDIDO)) return;
   try { fs.unlinkSync(PEDIDO); } catch {}
   const r = await actualizar();
@@ -230,16 +252,22 @@ if (process.argv[1] && /vigia\.(ts|js|mjs)$/.test(process.argv[1]) && !process.e
   // ¿Ya hay una Emilia corriendo (por ejemplo, la que arranca sola con Windows)? Entonces no se arranca otra.
   const yaCorre = await fetch(`http://127.0.0.1:${PORT}/api/salud`, { signal: AbortSignal.timeout(3000) }).then((r) => r.ok || r.status === 503).catch(() => false);
   if (yaCorre) {
-    console.log(`\n✅ Emilia ya está corriendo (en segundo plano, arrancó con Windows). No hace falta "npm run vigia".\n   Panel: http://127.0.0.1:${PORT}\n   Para reiniciarla: Stop-ScheduledTask Emilia; Start-ScheduledTask Emilia\n`);
+    console.log(`\n✅ Emilia ya está corriendo (en segundo plano, arrancó con Windows). No hace falta "npm run vigia".\n   Panel: http://127.0.0.1:${PORT}\n   Ver cómo está:   npm run estado\n   Reiniciarla:     npm run reiniciar\n   Apagarla:        npm run apagar\n`);
     process.exit(0);
   }
   log(`[vigía] Vigía arriba (pid ${process.pid}). Panel en http://127.0.0.1:${PORT}`);
   arrancar("inicio");
   setInterval(revisarSalud, CADA_MS);
-  setInterval(revisarPedido, 15_000);
+  setInterval(revisarPedido, 3_000);
+  for (const p of [PEDIDO_APAGAR, PEDIDO_REINICIAR]) { try { fs.unlinkSync(p); } catch {} }   // un pedido viejo no apaga la Emilia que recién arranca
+  delete estado.apagadaEn; guardar();
   const horaAct = process.env.VIGIA_HORA_ACTUALIZACIONES || "04:30";
   let ultimoDia = "";
   setInterval(() => { const d = new Date(), hm = d.toTimeString().slice(0, 5), dia = d.toDateString(); if (hm >= horaAct && dia !== ultimoDia) { ultimoDia = dia; buscarActualizacion(); } }, 60_000);
-  const salir = async () => { apagando = true; log("[vigía] Apagando."); await detener(); process.exit(0); };
-  process.on("SIGINT", salir); process.on("SIGTERM", salir);
+  let saliendo = false;
+  const salir = async () => {
+    if (saliendo) { if (hijo) matarArbol(hijo); process.exit(0); }   // segundo Ctrl+C: salir ya
+    saliendo = true; apagando = true; log("[vigía] Apagando (Ctrl+C otra vez para forzar)."); await detener(); process.exit(0);
+  };
+  process.on("SIGINT", salir); process.on("SIGTERM", salir); process.on("SIGBREAK" as any, salir);
 }

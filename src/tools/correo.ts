@@ -8,7 +8,7 @@ import nodemailer from "nodemailer";
 import type { DefTool } from "../registro/tipos.js";
 import { query } from "../db/cliente.js";
 import { llamarModelo } from "../motor/groq.js";
-import { cuentaPorNombre, cuentasCorreo, vigilanteDe, refCorreo, textoAviso, type FilaCorreo } from "../motor/correo.js";
+import { cuentaPorNombre, cuentasCorreo, vigilanteDe, refCorreo, textoAvisoLargo as textoAviso, type FilaCorreo } from "../motor/correo.js";
 
 const MODULO = "correo";
 

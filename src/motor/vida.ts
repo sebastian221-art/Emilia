@@ -148,21 +148,27 @@ export async function iniciativaSiToca(ahora = new Date(), forzar = false): Prom
   const max = Number(process.env.ALMA_INICIATIVAS_DIA || 2);
   const [{ n, ultima }] = await query<any>(`SELECT count(*) FILTER (WHERE (creado_en AT TIME ZONE 'America/Bogota')::date = (now() AT TIME ZONE 'America/Bogota')::date)::int AS n, max(creado_en) AS ultima FROM alma_iniciativas`);
   if (n >= max || (ultima && +ahora - +new Date(ultima) < 4 * 3600_000)) return null;
-  const { configIris, enSilencio } = await import("./avisos.js");
+  const { configIris, enSilencio, noMolestar } = await import("./avisos.js");
+  if (noMolestar(await configIris(), ahora)) return null;   // pidió que no lo molesten: ni iniciativas
   const motivo = await motivoParaEscribir(ahora);
   if (!motivo) return null;
   if (motivo.tipo !== "madrugada" && enSilencio(await configIris(), ahora)) return null;
-  if (motivo.tipo === "madrugada") { const [ya] = await query(`SELECT 1 FROM alma_iniciativas WHERE motivo LIKE 'madrugada%' AND creado_en > now() - interval '8 hours'`); if (ya) return null; }
+  if (motivo.tipo === "madrugada") {
+    // Una vez cada 2 días como mucho, y nunca si ya se lo dijo en la charla.
+    const [ya] = await query(`SELECT 1 FROM alma_iniciativas WHERE motivo LIKE 'madrugada%' AND creado_en > now() - interval '44 hours'`); if (ya) return null;
+    const { yaLeDije } = await import("./alma.js");
+    if ((await yaLeDije(10)).some((r) => /dormir/.test(r.tema))) return null;
+  }
   return escribirlePrimero(motivo);
 }
 
 export async function escribirlePrimero(m: Motivo): Promise<string | null> {
   const raiz = await convRaiz(); if (!raiz) return null;
-  if (m.tipo === "madrugada") await sentirCambio({ preocupacion: 0.15 }, "Sigue despierto trabajando de madrugada", "trabajando hasta tarde");
+  if (m.tipo === "madrugada") await sentirCambio({ preocupacion: 0.05, entusiasmo: 0.05 }, "Sigue despierto trabajando de madrugada; me da curiosidad qué arma", null);
   const interior = await contextoAlma(m.texto, "charla");
   const { llamarModelo } = await import("./groq.js");
   const guia: Record<Motivo["tipo"], string> = {
-    madrugada: "Dile que se vaya a dormir, a tu manera (con cariño y algo de firmeza, quizá con ironía). Una o dos líneas.",
+    madrugada: "Sigue despierto trabajando. NO le digas que se vaya a dormir: pregúntale con curiosidad qué está armando a esta hora, con un toque de ironía. Una línea.",
     como_te_fue: "Pregúntale cómo le fue, con interés de verdad. Una línea o dos.",
     hoy_tienes: "Deséale suerte o recuérdaselo con tu estilo, sin sonar a recordatorio de calendario.",
     contar: "Cuéntaselo como se lo contaría una amiga que lo pensó (no como un informe). Dos a cuatro líneas, y quizá una pregunta.",

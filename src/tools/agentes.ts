@@ -112,6 +112,14 @@ export const agenteReintentar: DefTool = {
   async ejecutar(a) { try { const A = await import("../motor/administradora.js"); return { ok: true, resumen: await A.reintentarEncargo(a.ref, false, a.agente) }; } catch (e: any) { return { ok: false, error: e?.message || String(e) }; } },
 };
 
+export const agenteCancelar: DefTool = {
+  nombre: "agente_cancelar", modulo: MODULO,
+  descripcion: "Cancela DE VERDAD un encargo en curso (E-xxxx): el agente se detiene en su siguiente paso y su resultado ya no le llega a Sebastián. Úsalo cuando dice «cancela E-xxxx», «ya no hace falta lo de…», «deja eso».",
+  parametros: { type: "object", properties: { ref: { type: "string", minLength: 3 } }, required: ["ref"] },
+  riesgo: "ejecucion", requiereAprobacion: false, timeoutSeg: 20,
+  async ejecutar(a) { try { const A = await import("../motor/administradora.js"); return { ok: true, resumen: await A.cancelarEncargo(a.ref) }; } catch (e: any) { return { ok: false, error: e?.message || String(e) }; } },
+};
+
 export const agenteMision: DefTool = {
   nombre: "agente_mision", modulo: MODULO,
   descripcion: "Para pedidos que necesitan VARIOS agentes en orden (p. ej. 'averigua X y mándaselo a Juan', 'arregla Y, despliégalo y avísame si queda bien'): defines los pasos (agente + tarea concreta + de qué pasos depende). El sistema lanza cada paso cuando sus dependencias terminan, le pasa los resultados anteriores, reintenta una vez si algo falla, y al final le llega al jefe UNA respuesta consolidada. Lo que pida aprobación le llega como siempre. Para un solo agente usa agente_delegar.",
@@ -160,4 +168,4 @@ export const agenteResumenes: DefTool = {
   },
 };
 
-export const toolsAgentes: DefTool[] = [agenteListar, agenteDelegar, agentePendientes, agenteReintentar, agenteMision, agenteMisionEstado, agenteResumenes];
+export const toolsAgentes: DefTool[] = [agenteListar, agenteDelegar, agentePendientes, agenteReintentar, agenteCancelar, agenteMision, agenteMisionEstado, agenteResumenes];

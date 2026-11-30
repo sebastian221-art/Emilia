@@ -33,3 +33,16 @@ CREATE TABLE IF NOT EXISTS arca_acciones (
   creado_en  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS idx_arca_acciones_fecha ON arca_acciones (creado_en DESC);
+
+-- ─────────────────────────────────────────────────────────────────────────────
+--  MODO PRUEBAS: cada agente y cada función de fondo se puede INACTIVAR (sin
+--  borrar nada) y marcar como probada ✅ / con falla ❌, con una nota.
+-- ─────────────────────────────────────────────────────────────────────────────
+CREATE TABLE IF NOT EXISTS componentes (
+  id             TEXT PRIMARY KEY,           -- agente:<nombre> | fondo:<tarea>
+  activo         BOOLEAN NOT NULL DEFAULT true,
+  prueba         TEXT NOT NULL DEFAULT 'pendiente',   -- pendiente | ok | falla
+  nota           TEXT NOT NULL DEFAULT '',
+  probado_en     TIMESTAMPTZ,
+  actualizado_en TIMESTAMPTZ NOT NULL DEFAULT now()
+);
