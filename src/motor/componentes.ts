@@ -27,6 +27,7 @@ export const FUNCIONES: Funcion[] = [
   { id: "gestiones", nombre: "Gestiones en curso", agente: "Lyra", que: "Sigue las conversaciones que Lyra lleva por ti." },
   { id: "wa_personal", nombre: "Revisión de tu WhatsApp personal", agente: "Lyra", que: "Revisión programada de WhatsApp de escritorio." },
   { id: "system", nombre: "Noche de System", agente: "System", que: "Medir, sensores y adaptación." },
+  { id: "flujos", nombre: "Flujos que se repiten", agente: "Iris", que: "Flujos con espera, como vigilar_servicio (revisa un servicio cada 5 min)." },
   { id: "disparadores", nombre: "Tareas programadas (cron)", agente: "Iris", que: "Ronda de guardia y automatizaciones por horario." },
   { id: "emilia_encargos", nombre: "Seguimiento de encargos", agente: "Emilia", que: "Avisa demoras y reintenta lo delegado." },
   { id: "emilia_resumen", nombre: "Resumen del equipo", agente: "Emilia", que: "Junta lo no urgente en un mensaje." },

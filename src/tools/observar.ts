@@ -70,7 +70,10 @@ export const observarEstado: DefTool = {
       query<any>(`SELECT count(*)::int AS n FROM agentes WHERE estado='activo'`),
     ]);
     const mem = process.memoryUsage();
-    const datos = { uptime_min: Math.round(process.uptime() / 60), memoria_mb: Math.round(mem.rss / 1048576), node: process.version, sesiones_claude_activas: sesionesActivas().length, flujos_activos: fl.n, aprobaciones_pendientes: ap.n, sandboxes_abiertos: sb.n, agentes_activos: ag.n };
+    const { listar } = await import("../motor/componentes.js");
+    const comp = await listar().catch(() => [] as any[]);
+    const apagados = comp.filter((c: any) => !c.activo).map((c: any) => c.nombre);
+    const datos = { uptime_min: Math.round(process.uptime() / 60), memoria_mb: Math.round(mem.rss / 1048576), node: process.version, sesiones_claude_activas: sesionesActivas().length, flujos_activos: fl.n, aprobaciones_pendientes: ap.n, sandboxes_abiertos: sb.n, agentes_activos: ag.n, modo_pruebas_apagados: apagados.length ? apagados.join(", ") : "ninguno" };
     return { ok: true, datos, resumen: Object.entries(datos).map(([k, v]) => `${k}: ${v}`).join(" · ") };
   },
 };

@@ -28,7 +28,9 @@ export const agenteListar: DefTool = {
   parametros: { type: "object", properties: {}, required: [] }, riesgo: "lectura", requiereAprobacion: false,
   async ejecutar(_a, ctx) {
     const filas = await query<any>(`SELECT id, nombre, tipo, estado, identidad->>'mision' AS mision FROM agentes ORDER BY creado_en`);
-    const lista = filas.filter((f) => f.id !== ctx.agenteId).map((f) => ({ nombre: f.nombre, tipo: f.tipo, estado: f.estado, mision: f.mision }));
+    const { agenteActivo } = await import("../motor/componentes.js");
+    const lista = [];
+    for (const f of filas.filter((f) => f.id !== ctx.agenteId)) lista.push({ nombre: f.nombre, tipo: f.tipo, estado: f.estado === "activo" && !(await agenteActivo(f.nombre)) ? "apagado (modo pruebas)" : f.estado, mision: f.mision });
     return { ok: true, datos: lista, resumen: lista.length ? lista.map((a) => `${a.nombre} (${a.estado}): ${(a.mision || "").slice(0, 100)}`).join("\n") : "No hay otros agentes." };
   },
 };
@@ -51,6 +53,8 @@ export const agenteDelegar: DefTool = {
     if (!ag) return { ok: false, error: `No existe un agente llamado "${a.agente}". Usa agente_listar.` };
     if (ag.id === ctx.agenteId) return { ok: false, error: "No puedes delegarte a tú mismo." };
     if (ag.estado !== "activo") return { ok: false, error: `${ag.nombre} está ${ag.estado}; activalo primero.` };
+    const { agenteActivo } = await import("../motor/componentes.js");
+    if (!(await agenteActivo(ag.nombre))) return { ok: false, error: `${ag.nombre} está APAGADO en modo pruebas (Sebastián lo apagó en la oficina → Pruebas para probar por partes). NO se lo pasaste: dile eso en una frase y ofrece hacerlo tú si puedes, o que lo prenda.` };
     if (!ctx.conversacionId) return { ok: false, error: "Delegar requiere una conversación (panel o WhatsApp) para devolver la respuesta." };
 
     // Conversación de delegación del sub-agente, ligada a la conversación padre.

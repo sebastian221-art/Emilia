@@ -294,6 +294,9 @@ function programarDespertar(ejecucionId: string, hasta: Date) {
     temporizadores.delete(ejecucionId);
     const f = await cargar(ejecucionId).catch(() => null);
     if (!f || f.estado !== "esperando") return;
+    // Modo pruebas: si apagaste «Flujos que se repiten», el flujo sigue dormido (no se pierde) y vuelve a mirar en 5 min.
+    const { fondoActivo } = await import("./componentes.js");
+    if (!(await fondoActivo("flujos"))) { const luego = new Date(Date.now() + 5 * 60_000); await query(`UPDATE flujo_ejecuciones SET despertar_en=$2 WHERE id=$1`, [ejecucionId, luego]); programarDespertar(ejecucionId, luego); return; }
     await query(`UPDATE flujo_ejecuciones SET estado='en_curso', despertar_en=NULL WHERE id=$1`, [ejecucionId]);
     avanzar(ejecucionId).catch((e) => console.error(`[flujos] Error al despertar ${ejecucionId}:`, e?.message || e));
   }, ms));
