@@ -131,7 +131,18 @@ export async function llamarClaude(
     tool_choice: toolsA.length ? (op.forzarTool && !SIN_FORZAR.has(modelo) ? { type: "any" } : { type: "auto" }) : undefined,
   });
   let resp: any;
-  try { resp = await get().messages.create(cuerpo(!SIN_TEMPERATURA.has(modelo)) as any); }
+  // Red inestable (Wi-Fi que se corta): reintentar errores de conexión antes de rendirse.
+  const crear = async (c: any) => {
+    for (let i = 0; ; i++) {
+      try { return await get().messages.create(c); }
+      catch (e: any) {
+        const m = `${e?.name || ""} ${e?.message || ""} ${e?.cause?.code || ""}`;
+        if (i >= 3 || !/Connection|ETIMEDOUT|ECONNRESET|ENOTFOUND|EAI_AGAIN|socket hang up|fetch failed|overloaded|529/i.test(m)) throw e;
+        await new Promise((r) => setTimeout(r, [3000, 8000, 15000][i]));
+      }
+    }
+  };
+  try { resp = await crear(cuerpo(!SIN_TEMPERATURA.has(modelo)) as any); }
   catch (e: any) {
     const m = String(e?.message || "");
     if (/tool_choice/i.test(m) && op.forzarTool && !SIN_FORZAR.has(modelo)) { SIN_FORZAR.add(modelo); resp = await get().messages.create(cuerpo(!SIN_TEMPERATURA.has(modelo)) as any).catch(async (e2: any) => { if (/temperature/i.test(String(e2?.message || ""))) { SIN_TEMPERATURA.add(modelo); return get().messages.create(cuerpo(false) as any); } throw e2; }); }

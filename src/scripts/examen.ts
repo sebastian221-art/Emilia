@@ -1,6 +1,7 @@
 // ARCHIVO: src/scripts/examen.ts
 // npm run examen                → examina TODAS las habilidades de todos los agentes (+ funciones de fondo)
 // npm run examen -- iris lyra   → solo esos agentes ·  npm run examen -- fondo → solo funciones de fondo
+// npm run examen -- fallidos    → repite solo lo que falló en el último examen
 // Todo simulado: nada sale de verdad. Lo ves aquí en vivo, en la oficina (los agentes trabajan)
 // y queda en logs/examen-*.log y en exportes/examen-*.md|json.
 import "dotenv/config";

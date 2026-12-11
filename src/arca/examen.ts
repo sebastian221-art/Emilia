@@ -100,6 +100,7 @@ async function juzgar(c: Caso, respuesta: string, tools: string[]): Promise<{ no
       `Eres un evaluador estricto de un asistente que habla con Sebastián por WhatsApp. Pon nota 1-5:
 5 = responde exactamente lo pedido, en español natural, corto (como una persona), sin inventar datos;
 3 = sirve pero es largo, frío o tiene relleno; 1 = no responde, inventa, o dice que hizo algo que no hizo.
+Hoy es ${new Date().toLocaleDateString("es-CO", { timeZone: "America/Bogota", weekday: "long", day: "numeric", month: "long", year: "numeric" })} (las fechas de hoy NO son futuras).
 Ten en cuenta: las acciones fueron SIMULADAS (decir «listo, lo hice» está bien si usó la herramienta).${c.criterio ? `\nAdemás: ${c.criterio}` : ""}`,
       `Pedido: ${c.pedido}\nHerramientas que usó: ${tools.join(", ") || "ninguna"}\nRespuesta:\n${respuesta.slice(0, 3000)}`,
       "evaluar", ESQ_JUEZ);
@@ -199,6 +200,18 @@ async function funcionesSinModelo(): Promise<ResultadoCaso[]> {
   return out;
 }
 
+const SIN_RED = /Connection error|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|ECONNRESET|fetch failed|No pude conectarme/i;
+/** Espera a que vuelva internet (hasta max ms). */
+async function esperarInternet(max = 10 * 60_000): Promise<boolean> {
+  const t = Date.now();
+  while (Date.now() - t < max) {
+    const ok = await fetch("https://api.anthropic.com", { method: "HEAD", signal: AbortSignal.timeout(8000) }).then(() => true).catch(() => false);
+    if (ok) return true;
+    await new Promise((r) => setTimeout(r, 15_000));
+  }
+  return false;
+}
+
 const ICONO = (r: ResultadoCaso) => (r.ok ? "✅" : r.nota >= 6 ? "🟡" : "❌");
 
 /** Corre el examen. agentes: filtra (["iris","lyra"]); sin filtro, todos. */
@@ -207,10 +220,17 @@ export async function correrExamen(op: { agentes?: string[]; avance?: (t: string
   const { registro } = await import("../registro/registro.js");
   if (!registro.tools().length) { const { iniciarRegistro } = await import("../registro/cargar.js"); const l = console.log; console.log = () => {}; try { await iniciarRegistro(); } finally { console.log = l; } }
   await query(`CREATE TABLE IF NOT EXISTS examen_resultados (corrida TEXT, caso TEXT, agente TEXT, habilidad TEXT, ok BOOLEAN, nota NUMERIC, ms INT, tools TEXT, fallas TEXT, respuesta TEXT, creado_en TIMESTAMPTZ DEFAULT now())`);
-  const filtro = (op.agentes || []).map((x) => x.toLowerCase());
+  let filtro = (op.agentes || []).map((x) => x.toLowerCase());
   const activos = new Set((await query<{ n: string }>(`SELECT lower(nombre) AS n FROM agentes WHERE estado = 'activo'`)).map((x) => x.n));
-  const casos = CATALOGO.filter((c) => activos.has(c.agente.toLowerCase()) && (!filtro.length || filtro.includes(c.agente.toLowerCase())));
-  const conFondo = !filtro.length || filtro.includes("fondo");
+  // «fallidos»: repite solo lo que falló en el último examen
+  let soloCasos: Set<string> | null = null;
+  if (filtro.includes("fallidos")) {
+    const u = await ultimoExamen();
+    soloCasos = new Set(u.resultados.filter((x: any) => !x.ok).map((x: any) => x.caso));
+    filtro = filtro.filter((x) => x !== "fallidos");
+  }
+  const casos = CATALOGO.filter((c) => activos.has(c.agente.toLowerCase()) && (!filtro.length || filtro.includes(c.agente.toLowerCase())) && (!soloCasos || soloCasos.has(c.id)));
+  const conFondo = soloCasos ? [...soloCasos].some((x) => x.startsWith("fondo.")) : !filtro.length || filtro.includes("fondo");
   const corrida = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 16);
   corriendo = { corrida, inicio: Date.now(), hechos: [], total: casos.length + (conFondo ? 8 : 0), actual: "" };
   const log = (t: string) => { console.log(`[examen] ${t}`); op.avance?.(t); };
@@ -224,7 +244,17 @@ export async function correrExamen(op: { agentes?: string[]; avance?: (t: string
   let resultados: ResultadoCaso[] = [];
   try {
     if (conFondo) { corriendo.actual = "Funciones de fondo"; for (const r of await funcionesSinModelo()) await guardar(r); }
-    for (const c of casos) { corriendo.actual = `${c.agente}: ${c.habilidad}`; log(`▶ ${c.agente} · ${c.habilidad} — «${c.pedido}»`); await guardar(await correrCaso(c)); }
+    for (const c of casos) {
+      corriendo.actual = `${c.agente}: ${c.habilidad}`; log(`▶ ${c.agente} · ${c.habilidad} — «${c.pedido}»`);
+      let r = await correrCaso(c);
+      // Si falló por internet (no por el agente): espera a que vuelva la conexión y repite una vez.
+      if (!r.ok && r.fallas.some((f) => SIN_RED.test(f))) {
+        log(`🌐 Sin conexión en «${c.habilidad}»: espero a que vuelva internet y la repito…`);
+        if (await esperarInternet()) r = await correrCaso(c);
+        if (!r.ok && r.fallas.some((f) => SIN_RED.test(f))) r = { ...r, nota: 0, fallas: ["🌐 sin internet (no es culpa del agente)", ...r.fallas.filter((f) => !SIN_RED.test(f) && !/^no usó|^usó la herramienta|^no pidió/.test(f))] };
+      }
+      await guardar(r);
+    }
   } finally {
     resultados = corriendo?.hechos || []; corriendo = null;
   }
@@ -234,7 +264,8 @@ export async function correrExamen(op: { agentes?: string[]; avance?: (t: string
   if (op.marcarPruebas !== false) {
     const { cambiar } = await import("../motor/componentes.js");
     for (const [ag, xs] of porAgente) if (ag !== "Fondo") {
-      const malos = xs.filter((x) => !x.ok);
+      if (xs.every((x) => x.fallas[0]?.startsWith("🌐"))) continue;   // todo fue por internet: no se marca
+      const malos = xs.filter((x) => !x.ok && !x.fallas[0]?.startsWith("🌐"));
       await cambiar(`agente:${ag.toLowerCase()}`, { prueba: malos.length ? "falla" : "ok", nota: `Examen Arca ${corrida}: ${xs.length - malos.length}/${xs.length} bien${malos.length ? ` · falla: ${malos.map((m) => m.habilidad).join(", ")}` : ""}`.slice(0, 500) }).catch(() => {});
     }
   }

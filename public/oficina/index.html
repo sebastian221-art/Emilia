@@ -332,7 +332,7 @@ async function cargarExamen() {
   let d; try { d = await api("/api/arca/examen"); } catch { return; }
   const sel = $("#selExamen");
   if (sel.options.length <= 1 && E) for (const a of E.agentes) sel.insertAdjacentHTML("beforeend", `<option value="${esc(a.nombre)}">${esc(a.nombre)}</option>`);
-  if (sel.options.length > 1 && ![...sel.options].some((o) => o.value === "fondo")) sel.insertAdjacentHTML("beforeend", `<option value="fondo">Funciones de fondo</option>`);
+  if (sel.options.length > 1 && ![...sel.options].some((o) => o.value === "fondo")) sel.insertAdjacentHTML("beforeend", `<option value="fondo">Funciones de fondo</option><option value="fallidos">↻ Repetir solo lo que falló</option>`);
   const xs = d.resultados || [];
   const bien = xs.filter((x) => x.ok).length;
   $("#bExamen").disabled = !!d.corriendo;

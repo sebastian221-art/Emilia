@@ -66,7 +66,26 @@ export async function ventanaAbierta(to: string): Promise<boolean> {
   } catch { return true; }   // si no se puede saber, se intenta como texto
 }
 
+/** Markdown de chat → formato de WhatsApp (red de seguridad: los modelos a veces mandan **negrita**, tablas o ###). */
+export function aWhatsapp(t: string): string {
+  const ls = String(t).replace(/```[a-z]*\n?/gi, "").split("\n");
+  const out: string[] = [];
+  for (let i = 0; i < ls.length; i++) {
+    let l = ls[i];
+    if (/^\s*\|?\s*:?-{3,}/.test(l) && l.includes("-")) continue;                       // separador de tabla
+    if (/^\s*\|.*\|\s*$/.test(l)) {                                                     // fila de tabla
+      const celdas = l.trim().replace(/^\||\|$/g, "").split("|").map((c) => c.trim()).filter(Boolean);
+      if (/^\s*\|?\s*:?-{3,}/.test(ls[i + 1] || "")) { out.push(`*${celdas.join(" · ")}*`); continue; }   // encabezado
+      out.push(`• ${celdas.join(" · ")}`); continue;
+    }
+    l = l.replace(/^\s*#{1,6}\s+(.+?)\s*#*\s*$/, "*$1*");
+    out.push(l);
+  }
+  return out.join("\n").replace(/\*\*(.+?)\*\*/g, "*$1*").replace(/__(.+?)__/g, "_$1_").replace(/\*{3,}/g, "*").replace(/\n{3,}/g, "\n\n").trim();
+}
+
 export async function enviarTextoWhatsapp(numero: string, texto: string, op: { plantilla?: string } = {}): Promise<ResultadoEnvio> {
+  texto = aWhatsapp(texto);
   const to = limpiar(numero);
   if (!to) return { ok: false, error: "Número vacío." };
   // Fuera de la ventana: va como plantilla aprobada (una variable con el texto en una línea).
