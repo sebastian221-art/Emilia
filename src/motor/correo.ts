@@ -227,7 +227,8 @@ export async function procesarMensaje(cuenta: string, direccion: "recibido" | "e
   // Fechas y compromisos → agenda (si el módulo existe).
   try {
     const ag = await import("./agenda.js");
-    if (direccion === "recibido") for (const x of f.fechas) await ag.proponerDesdeCorreo(f, x);
+    // Publicidad y boletines no llenan la agenda de «propuestas» (sorteos, promos, preventas…).
+    if (direccion === "recibido" && f.estado !== "archivado" && !["promocion", "spam"].includes(String(f.categoria))) for (const x of f.fechas) await ag.proponerDesdeCorreo(f, x);
     else for (const x of f.compromisos) await ag.compromisoDesdeCorreo(f, x);
   } catch { /* agenda aún no disponible */ }
   return f;

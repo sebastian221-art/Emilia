@@ -46,3 +46,7 @@ CREATE TABLE IF NOT EXISTS componentes (
   probado_en     TIMESTAMPTZ,
   actualizado_en TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- Limpieza: propuestas de agenda que salieron de publicidad/boletines (sorteos, promos, preventas).
+DELETE FROM agenda a USING correos c
+ WHERE a.correo_id = c.id AND a.estado = 'propuesto' AND (c.categoria IN ('promocion','spam') OR c.estado = 'archivado');

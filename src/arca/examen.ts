@@ -100,6 +100,8 @@ async function juzgar(c: Caso, respuesta: string, tools: string[], evidencia = "
       `Eres un evaluador estricto de un asistente que habla con Sebastián por WhatsApp. Pon nota 1-5:
 5 = responde exactamente lo pedido, en español natural, corto (como una persona), sin inventar datos (compara con lo que devolvieron las herramientas; si el dato está ahí, NO es inventado);
 Pedir una aclaración corta cuando el pedido es de verdad ambiguo está BIEN (4-5). Un toque de personalidad breve está bien.
+SIMULACIÓN: «[SIMULADO]» = la acción se dio por hecha; «[pediría tu OK]» = al jefe le llegó la solicitud de OK y la APROBÓ. Por eso «listo, enviado/guardado/instalado» tras esas marcas es CORRECTO. Sí es falta inventar lo que no está (p. ej. «el servidor lo aceptó», números que no aparecen).
+Lo que devolvieron las herramientas puede venir recortado: no llames «inventado» a un dato solo porque no lo ves; castiga solo lo que CONTRADICE la evidencia o es claramente imposible.
 3 = sirve pero es largo, frío o tiene relleno; 1 = no responde, inventa, o dice que hizo algo que no hizo.
 Hoy es ${new Date().toLocaleDateString("es-CO", { timeZone: "America/Bogota", weekday: "long", day: "numeric", month: "long", year: "numeric" })} (las fechas de hoy NO son futuras).
 Ten en cuenta: las acciones fueron SIMULADAS (decir «listo, lo hice» está bien si usó la herramienta).${c.criterio ? `\nAdemás: ${c.criterio}` : ""}`,

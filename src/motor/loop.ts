@@ -105,6 +105,7 @@ interface Estado {
   mensajesEnviados: string[];
   avisoLargoEnviado?: boolean;
   empujonDado?: boolean;
+  reclamoRevisado?: boolean;
   conversacion?: boolean;
   empujonPermiso?: boolean;
   enfoqueReanudacion?: string;
@@ -329,6 +330,13 @@ async function bucle(e: Estado, toolsIniciales: ChatCompletionTool[], invocables
       }
       e.mensajes.push(asistente);
 
+      // Dice que HIZO algo («listo, guardé / agendé / envié…») sin haber usado ninguna herramienta: una vuelta para corregir.
+      if (!r.toolCalls.length && e.toolCalls === 0 && !e.reclamoRevisado && tools.length && /\b(guard[ée]|qued[óo] (guardad|anotad|agendad|registrad)|agend[ée]|envi[ée]|anot[ée]|registr[ée]|cre[ée] (el|la|un|una)|marqu[ée]|silenci[ée]|cancel[ée]|program[ée])\b/i.test(r.texto || "")) {
+        e.reclamoRevisado = true;
+        e.mensajes.push({ role: "system", content: "Ojo: tu respuesta dice que hiciste algo, pero NO llamaste ninguna herramienta en esta tarea, así que no se hizo. Llama ahora la herramienta que corresponde; si no tienes una para eso, dile al jefe con honestidad que no lo hiciste y por qué." });
+        await ctx.traza("verificacion", "Decía que hizo algo sin usar herramientas: se le pidió hacerlo de verdad.");
+        continue;
+      }
       if (!r.toolCalls.length && !r.texto.trim() && !e.empujonDado) {
         // Pensó pero no actuó ni respondió: un empujón, una sola vez.
         e.empujonDado = true;
@@ -470,7 +478,7 @@ async function procesarPendientes(e: Estado, invocables: Map<string, Invocable>,
       // Examen/evaluación: no se crea una aprobación real (no te llega nada); se anota que la habría pedido.
       e.toolCalls++;
       await ctx.traza("tool", `[SIMULADO] [pediría tu OK] ${inv.nombre}(${JSON.stringify(tc.argumentos).slice(0, 200)})`);
-      e.mensajes.push({ role: "tool", tool_call_id: tc.id, content: JSON.stringify({ ok: true, simulado: true, resumen: `(simulación) Se le pidió OK al jefe para ${inv.nombre} y lo aprobó; se habría ejecutado con esos argumentos.` }) });
+      e.mensajes.push({ role: "tool", tool_call_id: tc.id, content: JSON.stringify({ ok: true, simulado: true, resumen: `(simulación de examen) Al jefe le llegó la solicitud de OK para ${inv.nombre} y la aprobó. Responde como lo harías tras su OK, sin inventar resultados que no tienes (p. ej. no digas que un servicio externo «aceptó» algo).` }) });
       e.pendientes.shift();
       continue;
     }
@@ -547,14 +555,20 @@ async function procesarPendientes(e: Estado, invocables: Map<string, Invocable>,
       resultado = await ejecutarTool(inv.nombre, tc.argumentos, ctx);
     }
 
-    await ctx.traza("tool", `${inv.nombre}(${JSON.stringify(tc.argumentos).slice(0, 200)}) → ${resultado.ok ? "ok" : "ERROR"} ${(resultado.resumen || resultado.error || JSON.stringify(resultado.datos ?? "")).slice(0, 300)}`);
+    await ctx.traza("tool", `${inv.nombre}(${JSON.stringify(tc.argumentos).slice(0, 200)}) → ${resultado.ok ? "ok" : "ERROR"} ${(resultado.resumen || resultado.error || JSON.stringify(resultado.datos ?? "")).slice(0, e.simulado ? 3000 : 300)}`);
     if (!resultado.ok) e.escalar = true;   // un fallo lo decide el planificador
     if (resultado.ok) {
       const textoEnviado = String(tc.argumentos.mensaje ?? tc.argumentos.texto ?? "");
       if (textoEnviado && inv.nombre.startsWith("whatsapp_enviar")) e.mensajesEnviados.push(textoEnviado);
     }
     if (!resultado.ok) e.fallos = (e.fallos || 0) + 1;
-    let contenido = JSON.stringify(resultado).slice(0, 4000);
+    // Lo que lee el modelo: el resumen COMPLETO primero (es lo que está pensado para leerse) y los datos crudos
+    // después, recortados si no caben. Antes se cortaba el JSON entero y, con datos grandes, el resumen se perdía
+    // (Iris decía «la lista me llegó incompleta» y calculaba ella los días de la semana).
+    const cabeza: any = { ok: resultado.ok, ...(resultado.error ? { error: String(resultado.error).slice(0, 1500) } : {}), ...(resultado.resumen ? { resumen: String(resultado.resumen).slice(0, 6000) } : {}) };
+    const datosTxt = resultado.datos === undefined ? "" : JSON.stringify(resultado.datos);
+    const libre = Math.max(0, 8000 - JSON.stringify(cabeza).length);
+    let contenido = JSON.stringify(datosTxt.length <= libre ? { ...cabeza, ...(datosTxt ? { datos: resultado.datos } : {}) } : { ...cabeza, ...(libre > 200 ? { datos_recortados: datosTxt.slice(0, libre - 100) + "…" } : {}) });
     if (esFuenteExterna(inv.nombre)) {
       contenido = marcarExterno(inv.nombre, contenido);
       // Un resultado vacío ("nadie ha escrito", "no hay correos") no trae texto de nadie: no contamina.
