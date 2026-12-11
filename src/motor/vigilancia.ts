@@ -60,7 +60,8 @@ async function revisarUrl(m: Monitor): Promise<Resultado> {
   let status = 0, cuerpo = "", error = "";
   for (let intento = 0; intento < 2; intento++) {
     try {
-      const r = await fetch(c.url, { method: c.metodo || "GET", redirect: "follow", headers: { "User-Agent": "Emilia-Iris/1.0 (vigilancia)" }, signal: AbortSignal.timeout((c.timeout_seg || 20) * 1000) });
+      const url = /^https?:\/\//i.test(String(c.url || "").trim()) ? String(c.url).trim() : `https://${String(c.url || "").trim()}`;   // «algo.up.railway.app» también vale
+      const r = await fetch(url, { method: c.metodo || "GET", redirect: "follow", headers: { "User-Agent": "Emilia-Iris/1.0 (vigilancia)" }, signal: AbortSignal.timeout((c.timeout_seg || 20) * 1000) });
       status = r.status; cuerpo = (await r.text().catch(() => "")).slice(0, 4000); error = "";
       if (status < 500) break;
     } catch (e: any) { error = e?.name === "TimeoutError" ? `no respondió en ${c.timeout_seg || 20} s` : e?.cause?.code || e?.message || String(e); }
