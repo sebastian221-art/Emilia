@@ -106,6 +106,8 @@ interface Estado {
   avisoLargoEnviado?: boolean;
   empujonDado?: boolean;
   reclamoRevisado?: boolean;
+  recorteDado?: boolean;
+  canal?: string;
   conversacion?: boolean;
   empujonPermiso?: boolean;
   enfoqueReanudacion?: string;
@@ -167,6 +169,7 @@ async function correrTareaInterna(agenteId: string, mensajeUsuario: string, op: 
     ejId: ej.id, agenteId, conversacionId: conv?.id ?? null, ag,
     modelo: cerebros(ag).ejecutor, planificador: cerebros(ag).planificador, escalar: true,   // el primer turno siempre lo decide el planificador
     conversacion: !!op.conversacion,
+    canal: conv?.canal,
     temperatura: op.conversacion ? Math.max(0.7, Number(ag.cerebro?.temperatura ?? 0.3)) : Number(ag.cerebro?.temperatura ?? 0.3),
     maxTurnos: Number(ag.cerebro?.turnos) || 20,
     maxToolCalls: Number(ag.gobierno?.max_tool_calls) || 30,
@@ -331,7 +334,9 @@ async function bucle(e: Estado, toolsIniciales: ChatCompletionTool[], invocables
       e.mensajes.push(asistente);
 
       // Dice que HIZO algo («listo, guardé / agendé / envié…») sin haber usado ninguna herramienta: una vuelta para corregir.
-      if (!r.toolCalls.length && e.toolCalls === 0 && !e.reclamoRevisado && tools.length && /\b(guard[ée]|qued[óo] (guardad|anotad|agendad|registrad)|agend[ée]|envi[ée]|anot[ée]|registr[ée]|cre[ée] (el|la|un|una)|marqu[ée]|silenci[ée]|cancel[ée]|program[ée])\b/i.test(r.texto || "")) {
+      const pedido = String([...e.mensajes].reverse().find((m: any) => m.role === "user" && typeof m.content === "string")?.content || "");
+      const pideAccion = !e.conversacion || /\b(guarda|anota|apunta|agenda|recu[eé]rda(me|lo)?|manda|env[ií]a|crea|programa|silencia|cancela|marca|registra)\b/i.test(pedido);
+      if (!r.toolCalls.length && e.toolCalls === 0 && !e.reclamoRevisado && pideAccion && tools.length && /\b(guard[ée]|qued[óo] (guardad|anotad|agendad|registrad)|agend[ée]|envi[ée]|anot[ée]|registr[ée]|cre[ée] (el|la|un|una)|marqu[ée]|silenci[ée]|cancel[ée]|program[ée])\b/i.test(r.texto || "")) {
         e.reclamoRevisado = true;
         e.mensajes.push({ role: "system", content: "Ojo: tu respuesta dice que hiciste algo, pero NO llamaste ninguna herramienta en esta tarea, así que no se hizo. Llama ahora la herramienta que corresponde; si no tienes una para eso, dile al jefe con honestidad que no lo hiciste y por qué." });
         await ctx.traza("verificacion", "Decía que hizo algo sin usar herramientas: se le pidió hacerlo de verdad.");
@@ -349,6 +354,15 @@ async function bucle(e: Estado, toolsIniciales: ChatCompletionTool[], invocables
         e.empujonPermiso = true;
         e.mensajes.push({ role: "user", content: "No pidas permiso por texto. Llama la herramienta que corresponde ahora mismo: si requiere aprobación, el sistema se la pide al jefe automáticamente." });
         await ctx.traza("verificacion", "Pidió permiso por texto sin llamar la herramienta; se le exigió actuar.");
+        continue;
+      }
+      // Largo de WhatsApp: la regla de 1-6 líneas no siempre se respeta. Si se pasa (y no pidió el detalle), una reescritura.
+      const lineas = (r.texto || "").split("\n").filter((x) => x.trim()).length;
+      if (!r.toolCalls.length && !e.recorteDado && ["whatsapp", "delegacion", "evaluacion"].includes(String(e.canal)) && (lineas > 10 || (r.texto || "").length > 900)
+          && !/\b(detalle|completo|todo|todos|todas|informe|reporte|lista entera|expl[ií]ca(me)?|paso a paso)\b/i.test(pedido)) {
+        e.recorteDado = true; e.soloTexto = true;
+        e.mensajes.push({ role: "user", content: `Muy largo para WhatsApp (${lineas} líneas). Reescríbelo en MÁXIMO 6 líneas: primero lo que te pidieron, después solo lo accionable. Mismos datos, no agregues nada nuevo. Si dejaste cosas por fuera, termina con una pregunta corta tipo «¿te mando el detalle?». No llames herramientas.` });
+        await ctx.traza("verificacion", `Respuesta de ${lineas} líneas: se pidió versión corta.`);
         continue;
       }
       if (!r.toolCalls.length) {
