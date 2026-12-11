@@ -287,13 +287,21 @@ export const codigoEscribirArchivo: DefTool = {
   },
 };
 
+/** Solo lectura: la carpeta donde mirar — un sandbox abierto o, directo, el proyecto registrado. */
+async function rutaParaLeer(a: { sandbox_id?: string; proyecto?: string }): Promise<string> {
+  if (a.sandbox_id) return (await sandboxAbierto(a.sandbox_id)).ruta;
+  if (a.proyecto) { const p = await obtenerProyecto(a.proyecto); if (!p) throw new Error(`No existe el proyecto ${a.proyecto} (codigo_listar_proyectos).`); return p.ruta; }
+  throw new Error("Dime el proyecto (o un sandbox_id).");
+}
+const PROYECTO_LECTURA = { type: "string" as const, description: "Nombre del proyecto registrado (sin abrir sandbox: solo lectura)." };
+
 export const codigoBuscar: DefTool = {
   nombre: "codigo_buscar", modulo: MODULO,
-  descripcion: "Busca texto (regex) en los archivos del sandbox. Devuelve archivo:línea y la línea.",
-  parametros: { type: "object", properties: { sandbox_id: SANDBOX_ID, patron: { type: "string", minLength: 1 }, max: { type: "integer", default: 40, minimum: 1, maximum: 200 } }, required: ["sandbox_id", "patron"] },
+  descripcion: "LA forma rápida de saber DÓNDE está algo en el código («¿dónde se define X?», «¿quién usa Y?»): busca texto (regex) y devuelve archivo:línea. Con proyecto (sin abrir sandbox) o con sandbox_id. Úsala antes que senior_* o Claude Code para preguntas de ubicación.",
+  parametros: { type: "object", properties: { proyecto: PROYECTO_LECTURA, sandbox_id: SANDBOX_ID, patron: { type: "string", minLength: 1 }, max: { type: "integer", default: 40, minimum: 1, maximum: 200 } }, required: ["patron"] },
   riesgo: "lectura", requiereAprobacion: false, timeoutSeg: 60,
   async ejecutar(a) {
-    const s = await sandboxAbierto(a.sandbox_id);
+    const s = { ruta: await rutaParaLeer(a) };
     const r = await ejecutarComando(s.ruta, `git grep -n -I -E "${String(a.patron).replace(/"/g, '\\"')}" -- . ":!node_modules" ":!dist"`, 60);
     const lineas = r.stdout.split("\n").filter(Boolean).slice(0, a.max || 40);
     return { ok: true, datos: { coincidencias: lineas }, resumen: lineas.length ? lineas.join("\n").slice(0, 4000) : "Sin coincidencias." };
@@ -303,10 +311,10 @@ export const codigoBuscar: DefTool = {
 // ─── Git hacia el repo real (aprobación) ─────────────────────────────────────
 export const codigoGitEstado: DefTool = {
   nombre: "codigo_git_estado", modulo: MODULO,
-  descripcion: "Rama actual, cambios sin commit y últimos commits del sandbox.",
-  parametros: { type: "object", properties: { sandbox_id: SANDBOX_ID }, required: ["sandbox_id"] },
+  descripcion: "Git LOCAL: rama actual, archivos cambiados sin commit y últimos commits. Para «¿hay cambios sin subir/sin guardar?». Con proyecto (directo, solo lectura) o con sandbox_id. (github_estado solo ve el remoto.)",
+  parametros: { type: "object", properties: { proyecto: PROYECTO_LECTURA, sandbox_id: SANDBOX_ID } },
   riesgo: "lectura", requiereAprobacion: false,
-  async ejecutar(a) { const s = await sandboxAbierto(a.sandbox_id); const e = await estadoGit(s.ruta); return { ok: true, datos: e, resumen: `rama ${e.rama}\n${e.estado}\n${e.ultimos_commits}` }; },
+  async ejecutar(a) { const s = { ruta: await rutaParaLeer(a) }; const e = await estadoGit(s.ruta); return { ok: true, datos: e, resumen: `rama ${e.rama}\n${e.estado}\n${e.ultimos_commits}` }; },
 };
 
 export const codigoCommit: DefTool = {

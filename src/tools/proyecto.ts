@@ -104,7 +104,7 @@ export const githubAbrirPr: DefTool = {
 
 export const githubEstado: DefTool = {
   nombre: "github_estado", modulo: MODULO_G,
-  descripcion: "Estado del proyecto en GitHub: remoto, rama por defecto, último push, PRs abiertos, y si el repo local va adelante/atrás del remoto.",
+  descripcion: "Estado del proyecto EN GITHUB (remoto): rama por defecto, último push, PRs abiertos, commits adelante/atrás. NO ve archivos cambiados sin commit: para eso, codigo_git_estado.",
   parametros: { type: "object", properties: { proyecto: PROY }, required: ["proyecto"] },
   riesgo: "lectura", requiereAprobacion: false, timeoutSeg: 60,
   async ejecutar(a) {

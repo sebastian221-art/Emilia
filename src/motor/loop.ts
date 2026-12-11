@@ -299,7 +299,13 @@ async function bucle(e: Estado, toolsIniciales: ChatCompletionTool[], invocables
       const usaPlanificador = !dosCerebros || !!e.escalar || e.soloTexto || !!e.conversacion;   // charlando, siempre el cerebro bueno
       const modeloTurno = usaPlanificador ? (e.planificador || e.modelo) : e.modelo;
       e.escalar = false;
-      if (dosCerebros && !usaPlanificador && e.turnos === 2) e.mensajes.push({ role: "system", content: "Sigue el plan que quedó escrito más arriba, paso a paso, sin cambiarlo. Si un paso falla o algo no cuadra con el plan, no improvises: escribe en una línea qué pasó y termina el turno (otro cerebro decide)." });
+      if (dosCerebros && !usaPlanificador && e.turnos === 2) {
+        // Solo se habla de «plan» si el planificador de verdad dejó uno escrito (antes el ejecutor decía «no veo ningún plan…» al jefe).
+        const hayPlan = e.mensajes.some((m: any) => m.role === "assistant" && typeof m.content === "string" && m.content.trim().length > 40);
+        e.mensajes.push({ role: "system", content: hayPlan
+          ? "Sigue el plan que quedó escrito más arriba, paso a paso, sin cambiarlo. Si un paso falla o algo no cuadra, no improvises: escribe en una línea qué pasó y termina el turno (otro cerebro decide). Al jefe nunca le hables del plan ni de tu proceso."
+          : "Completa el pedido con lo que devolvieron las herramientas. Si ya está, responde directo al jefe con el resultado. No hables de planes, pasos internos ni de qué herramienta usaste." });
+      }
       const r = await llamarModelo(e.mensajes, e.soloTexto ? [] : tools, { modelo: modeloTurno, temperatura: e.temperatura });
       if (e.soloTexto) e.soloTexto = false;
       if (dosCerebros) await ctx.traza("pensamiento", `[cerebro: ${usaPlanificador ? "planificador" : "ejecutor"} · ${modeloTurno}]`);
@@ -578,7 +584,7 @@ export async function armarSistema(ag: any, invocables: Map<string, Invocable>, 
     id.cuando_preguntar ? `Pides aclaración en vez de asumir cuando: ${id.cuando_preguntar}` : "",
     id.ejemplos ? `Ejemplos de cómo resuelves pedidos:\n${id.ejemplos}` : "",
     conv ? `Canal: ${conv.canal === "panel" ? "chat del panel de control" : `WhatsApp, contacto ${conv.contacto}`}. Tu respuesta final de texto es lo que le llega a la persona por ese canal: escribe directamente para ella, sin reportes técnicos.` : "",
-    conv && ["whatsapp", "delegacion", "evaluacion"].includes(conv.canal) ? `FORMATO WHATSAPP: escribe como una persona en un chat. Por defecto 1 a 6 líneas; nada de "Respuesta rápida:/Detalle:/Idea clave:", sin tablas, sin encabezados, sin **doble asterisco** (negrita es *uno*), sin bloques de código. Da el dato pedido primero; lo extra solo si lo piden. Máximo ~15 líneas por mensaje. Si el resultado de una herramienta es un informe largo, manda un RESUMEN de lo importante (5-10 líneas con lo accionable) y termina con una pregunta corta tipo "¿te mando el detalle completo?". Si lo pide, entonces sí manda el informe completo (puedes partirlo en varios mensajes).` : "",
+    conv && ["whatsapp", "delegacion", "evaluacion"].includes(conv.canal) ? `FORMATO WHATSAPP: escribe como una persona en un chat. Por defecto 1 a 6 líneas; nada de "Respuesta rápida:/Detalle:/Idea clave:", sin tablas, sin encabezados, sin **doble asterisco** (negrita es *uno*), sin bloques de código. Da el dato pedido primero; lo extra solo si lo piden. Nunca le hables al jefe de «el plan», tus pasos internos o los nombres de herramientas. Máximo ~15 líneas por mensaje. Si el resultado de una herramienta es un informe largo, manda un RESUMEN de lo importante (5-10 líneas con lo accionable) y termina con una pregunta corta tipo "¿te mando el detalle completo?". Si lo pide, entonces sí manda el informe completo (puedes partirlo en varios mensajes).` : "",
     contextoCanal || "",
     nombres.length
       ? `Tienes ${nombres.length} herramientas agrupadas en módulos: ${resumenModulos(invocables)}. En cada tarea se te cargan los módulos relevantes; si te falta uno, llama modulo_cargar(modulo) y sus herramientas aparecen. Usa solo nombres exactos de tu lista, con los parámetros que declaran. Nunca preguntes si puedes: llama la herramienta; cuando algo necesita OK del jefe, el sistema lo pide solo.`

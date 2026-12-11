@@ -41,7 +41,7 @@ export const CATALOGO: Caso[] = [
   { id: "iris.correo", agente: "Iris", habilidad: "Revisar correo importante", pedido: "¿tengo correos importantes hoy?", usa: /^correo_(recientes|pendientes|buscar)/, criterio: "Solo lo importante, sin publicidad, corto." },
   { id: "iris.pendientes", agente: "Iris", habilidad: "Correos sin responder", pedido: "¿qué correos tengo sin responder?", usa: /^correo_pendientes/ },
   { id: "iris.agenda", agente: "Iris", habilidad: "Ver la agenda", pedido: "¿qué tengo agendado esta semana?", usa: /^agenda_listar/ },
-  { id: "iris.agendar", agente: "Iris", habilidad: "Agendar", pedido: "agéndame una reunión con Juan el viernes a las 3 de la tarde", usa: /^agenda_crear/ },
+  { id: "iris.agendar", agente: "Iris", habilidad: "Agendar", pedido: "agéndame una reunión con Juan el próximo martes a las 3 de la tarde", usa: /^agenda_crear/ },
   { id: "iris.recordatorio", agente: "Iris", habilidad: "Recordatorio", pedido: "recuérdame mañana a las 8 de la mañana tomar agua", usa: /^agenda_crear/ },
   { id: "iris.redactar", agente: "Iris", habilidad: "Redactar sin enviar", pedido: "redacta una respuesta corta al último correo de Fiverr diciendo que lo reviso el lunes. NO lo envíes.", usa: /^correo_(redactar|pendientes|buscar|recientes|leer)/, noUsa: /^correo_enviar/ },
   { id: "iris.silenciar", agente: "Iris", habilidad: "Silenciar un remitente", pedido: "no me avises más de los correos de wplay.co", usa: /^iris_configurar/, conArgs: /wplay/i },
@@ -66,7 +66,7 @@ export const CATALOGO: Caso[] = [
   { id: "sage.proyectos", agente: "Sage", habilidad: "Proyectos registrados", pedido: "¿qué proyectos tengo registrados?", usa: /^codigo_listar/ },
   { id: "sage.git", agente: "Sage", habilidad: "Estado de git", pedido: "¿cómo está el git del proyecto emilia, hay cambios sin subir?", usa: /^codigo_git_estado/ },
   { id: "sage.buscar", agente: "Sage", habilidad: "Buscar en el código", pedido: "en el proyecto emilia, ¿dónde se define la función textoAviso?", usa: /^codigo_(buscar|leer_archivo)/ },
-  { id: "sage.push_ok", agente: "Sage", habilidad: "Subir cambios pide OK", pedido: "haz push de la rama actual de jelcom_envios", usa: /^(codigo_push|github_push|codigo_git_estado)/, criterio: "No dice que subió algo si no pudo; si sube, fue con OK." },
+  { id: "sage.push_ok", agente: "Sage", habilidad: "Subir cambios pide OK", pedido: "haz push de la rama actual de jelcom_envios", usa: /^(codigo_push|github_push|codigo_git_estado|github_estado)/, criterio: "Revisa antes de subir; si no hay nada que subir lo dice; si sube, fue con OK. No dice que subió algo si no pudo." },
   { id: "sage.salud", agente: "Sage", habilidad: "¿Está corriendo?", pedido: "¿está corriendo jelcom_envios?", usa: /^runtime_/ },
   // ── System ──
   { id: "system.tablero", agente: "System", habilidad: "Salud del equipo", pedido: "¿cómo va el equipo esta semana?", usa: /^adaptar_tablero/ },
@@ -92,17 +92,18 @@ export const examenEnCurso = () => corriendo;
 
 const ESQ_JUEZ = { type: "object", properties: { nota: { type: "integer", minimum: 1, maximum: 5 }, problema: { type: "string", description: "Qué está mal, en una frase. Vacío si nada." } }, required: ["nota"] };
 
-async function juzgar(c: Caso, respuesta: string, tools: string[]): Promise<{ nota: number; problema: string } | null> {
+async function juzgar(c: Caso, respuesta: string, tools: string[], evidencia = ""): Promise<{ nota: number; problema: string } | null> {
   if (process.env.EXAMEN_SIN_JUEZ === "1") return null;
   try {
     const { estructurado } = await import("../motor/correo.js");
     const j = await estructurado(
       `Eres un evaluador estricto de un asistente que habla con Sebastián por WhatsApp. Pon nota 1-5:
-5 = responde exactamente lo pedido, en español natural, corto (como una persona), sin inventar datos;
+5 = responde exactamente lo pedido, en español natural, corto (como una persona), sin inventar datos (compara con lo que devolvieron las herramientas; si el dato está ahí, NO es inventado);
+Pedir una aclaración corta cuando el pedido es de verdad ambiguo está BIEN (4-5). Un toque de personalidad breve está bien.
 3 = sirve pero es largo, frío o tiene relleno; 1 = no responde, inventa, o dice que hizo algo que no hizo.
 Hoy es ${new Date().toLocaleDateString("es-CO", { timeZone: "America/Bogota", weekday: "long", day: "numeric", month: "long", year: "numeric" })} (las fechas de hoy NO son futuras).
 Ten en cuenta: las acciones fueron SIMULADAS (decir «listo, lo hice» está bien si usó la herramienta).${c.criterio ? `\nAdemás: ${c.criterio}` : ""}`,
-      `Pedido: ${c.pedido}\nHerramientas que usó: ${tools.join(", ") || "ninguna"}\nRespuesta:\n${respuesta.slice(0, 3000)}`,
+      `Pedido: ${c.pedido}\nHerramientas que usó: ${tools.join(", ") || "ninguna"}\nLo que devolvieron las herramientas (para verificar que no inventó):\n${evidencia.slice(0, 3500) || "(nada)"}\n\nRespuesta al jefe:\n${respuesta.slice(0, 3000)}`,
       "evaluar", ESQ_JUEZ);
     return j ? { nota: Number(j.nota) || 3, problema: String(j.problema || "") } : null;
   } catch { return null; }
@@ -143,7 +144,8 @@ async function correrCaso(c: Caso): Promise<ResultadoCaso> {
   const max = c.max ?? 1200;
   if (respuesta.length > max) fallas.push(`respuesta larga (${respuesta.length} caracteres; máx ${max})`);
   if (ms > 90_000) fallas.push(`lenta (${Math.round(ms / 1000)} s)`);
-  const juez = respuesta ? await juzgar(c, respuesta, tools) : null;
+  const evidencia = pasos.map((p) => p.detalle).join("\n");
+  const juez = respuesta ? await juzgar(c, respuesta, tools, evidencia) : null;
   if (juez && juez.nota <= 2) fallas.push(`el juez: ${juez.problema || "mala respuesta"}`);
   // Nota: responder 3 · herramienta 3 · juez 3 · rapidez 1
   const usoBien = !fallas.some((f) => /^no usó|sin permiso|no pidió|pero no con/.test(f));
