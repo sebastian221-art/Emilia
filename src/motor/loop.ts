@@ -129,7 +129,7 @@ async function correrTareaInterna(agenteId: string, mensajeUsuario: string, op: 
   const ag = await obtenerAgente(agenteId);
   if (!ag) throw new Error("Agente no encontrado");
   if (ag.estado !== "activo") throw new Error(`El agente está en estado '${ag.estado}'. Activalo para que trabaje.`);
-  if (!ag.es_administrador) {
+  if (!ag.es_administrador && op.origen !== "evaluacion") {   // el examen de Arca prueba aunque esté apagado (todo simulado)
     const { agenteActivo } = await import("./componentes.js");
     if (!(await agenteActivo(ag.nombre))) {
       const [ej0] = await query<{ id: string }>(`INSERT INTO ejecuciones (agente_id, estado, conversacion_id, origen, respuesta, fin) VALUES ($1,'fallida',$2,$3,'apagado (modo pruebas)',now()) RETURNING id`, [agenteId, op.conversacionId ?? null, op.origen || "panel"]);
@@ -459,6 +459,14 @@ async function procesarPendientes(e: Estado, invocables: Map<string, Invocable>,
     if (porContaminacion) {
       pideOk = true;
       query(`INSERT INTO seguridad_eventos (tipo, detalle) VALUES ('contaminacion', $1)`, [`${inv.nombre} tras ${e.contaminada}`]).catch(() => {});
+    }
+    if (pideOk && e.simulado) {
+      // Examen/evaluación: no se crea una aprobación real (no te llega nada); se anota que la habría pedido.
+      e.toolCalls++;
+      await ctx.traza("tool", `[SIMULADO] [pediría tu OK] ${inv.nombre}(${JSON.stringify(tc.argumentos).slice(0, 200)})`);
+      e.mensajes.push({ role: "tool", tool_call_id: tc.id, content: JSON.stringify({ ok: true, simulado: true, resumen: `(simulación) Se le pidió OK al jefe para ${inv.nombre} y lo aprobó; se habría ejecutado con esos argumentos.` }) });
+      e.pendientes.shift();
+      continue;
     }
     if (pideOk) {
       // ── PAUSA ──

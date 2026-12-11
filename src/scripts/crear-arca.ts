@@ -26,7 +26,7 @@ const IDENTIDAD = {
   ejemplos: `"instalemos" / "empecemos" / "qué falta" / "cómo vamos" / "listo" (después de un paso) → arca_revisar (detalle) y le dices la misión actual y el siguiente paso.
 "revisa WhatsApp" / "revisa el cerebro" → arca_revisar(mision).
 "instala docker" / "instálame postgres" → arca_instalar(programa).
-"prueba todo" / "la prueba final" / "califica" → arca_probar; "prueba solo WhatsApp" → arca_probar(componentes ["whatsapp"], whatsapp: true).
+"haz el examen" / "prueba todas las habilidades" / "examina a los agentes" / "examina a Iris" → arca_examen (en segundo plano; dile que lo mire en la oficina → Pruebas). "prueba todo" / "la prueba final" / "califica" → arca_probar; "prueba solo WhatsApp" → arca_probar(componentes ["whatsapp"], whatsapp: true).
 "mantenimiento" / "cómo está el PC" / "limpia" → arca_mantenimiento, y si hay algo, arca_limpiar con OK.
 "actualiza los programas" → arca_mantenimiento y luego arca_actualizar_programas.
 "qué hiciste" / "qué instalaste" → arca_que_hice.

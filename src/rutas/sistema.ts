@@ -78,3 +78,22 @@ rutasSistema.post("/api/encargos/:ref/cancelar", async (req, res) => {
   try { const { cancelarEncargo } = await import("../motor/administradora.js"); res.json({ ok: true, mensaje: await cancelarEncargo(req.params.ref) }); }
   catch (e: any) { res.status(400).json({ error: e?.message || String(e) }); }
 });
+
+// ── Examen de Arca: lanzarlo y verlo en vivo desde la oficina ──
+rutasSistema.get("/api/arca/examen", async (_req, res, next) => {
+  try {
+    const X = await import("../arca/examen.js");
+    const en = X.examenEnCurso();
+    if (en) return res.json({ corriendo: true, corrida: en.corrida, total: en.total, actual: en.actual, resultados: en.hechos.map((r) => ({ caso: r.id, agente: r.agente, habilidad: r.habilidad, ok: r.ok, nota: r.nota, ms: r.ms, tools: r.tools.join(", "), fallas: r.fallas.join(" · "), respuesta: r.respuesta })) });
+    res.json({ corriendo: false, ...(await X.ultimoExamen()), total: X.CATALOGO.length });
+  } catch (e) { next(e); }
+});
+rutasSistema.post("/api/arca/examen", async (req, res) => {
+  try {
+    const X = await import("../arca/examen.js");
+    if (X.examenEnCurso()) return res.status(409).json({ error: "Ya hay un examen corriendo." });
+    const agentes = Array.isArray(req.body?.agentes) ? req.body.agentes.map(String) : [];
+    X.correrExamen({ agentes }).catch((e) => console.warn("[examen]", e?.message || e));
+    res.json({ ok: true });
+  } catch (e: any) { res.status(400).json({ error: e?.message || String(e) }); }
+});

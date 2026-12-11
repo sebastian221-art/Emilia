@@ -29,6 +29,23 @@ export const arcaProbar: DefTool = {
   },
 };
 
+export const arcaExamen: DefTool = {
+  nombre: "arca_examen", modulo: MODULO, timeoutSeg: 30, riesgo: "ejecucion", requiereAprobacion: false,
+  descripcion: "EL EXAMEN: prueba TODAS las habilidades de cada agente (unas 45: charla, delegar, correo, agenda, contactos, memoria, investigar, código, permisos…) más las funciones de fondo, en modo simulado (nada sale de verdad). Corre en segundo plano (10-20 min); el jefe lo ve en vivo en la oficina y al final le llega el resumen. agentes opcional para examinar solo algunos (p. ej. [\"iris\",\"lyra\"] o [\"fondo\"]).",
+  parametros: { type: "object", properties: { agentes: { type: "array", items: { type: "string" } } } },
+  async ejecutar(a) {
+    const X = await import("../arca/examen.js");
+    const ya = X.examenEnCurso(); if (ya) return { ok: true, resumen: `Ya hay un examen corriendo: ${ya.hechos.length}/${ya.total} (ahora: ${ya.actual}).` };
+    const filtro = (a.agentes || []).map((x: string) => String(x).toLowerCase());
+    const n = X.CATALOGO.filter((c) => !filtro.length || filtro.includes(c.agente.toLowerCase())).length;
+    X.correrExamen({ agentes: filtro }).then(async (r) => {
+      const { avisarJefe } = await import("../motor/avisos.js");
+      await avisarJefe(`${r.texto}\n\nEl detalle completo está en la carpeta exportes (${r.archivo.split(/[\\/]/).pop()}) y en la oficina → Pruebas.`, "normal", "arca", "arca");
+    }).catch((e) => console.warn("[examen]", e?.message || e));
+    return { ok: true, resumen: `Empecé el examen: ${n} habilidades${filtro.length ? ` de ${filtro.join(", ")}` : " de todos los agentes + funciones de fondo"}, todo simulado. Tarda unos ${Math.max(2, Math.round(n * 0.3))} min. Lo puede ver en vivo en la oficina (pestaña Pruebas) y al final le llega el resumen.` };
+  },
+};
+
 export const arcaMantenimiento: DefTool = {
   nombre: "arca_mantenimiento", modulo: MODULO, timeoutSeg: 180, riesgo: "lectura", requiereAprobacion: false,
   descripcion: "Revisa el PC: disco, memoria, logs, temporales, Docker, laboratorio y programas con actualización. Dice qué se puede limpiar o actualizar (no toca nada).",
@@ -93,4 +110,4 @@ export const arcaPasarASystem: DefTool = {
   },
 };
 
-export const toolsArca: DefTool[] = [arcaRevisar, arcaProbar, arcaMantenimiento, arcaInstalar, arcaLimpiar, arcaActualizarProgramas, arcaQueHice, arcaPasarASystem];
+export const toolsArca: DefTool[] = [arcaRevisar, arcaProbar, arcaExamen, arcaMantenimiento, arcaInstalar, arcaLimpiar, arcaActualizarProgramas, arcaQueHice, arcaPasarASystem];
