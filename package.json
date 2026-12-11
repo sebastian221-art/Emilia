@@ -27,7 +27,8 @@
         "apagar": "tsx src/scripts/control.ts apagar",
         "prender": "tsx src/scripts/control.ts prender",
         "reiniciar": "tsx src/scripts/control.ts reiniciar",
-        "examen": "tsx src/scripts/examen.ts"
+        "examen": "tsx src/scripts/examen.ts",
+        "actualizar": "tsx src/scripts/control.ts actualizar"
     },
     "dependencies": {
         "@anthropic-ai/sdk": "^0.131.0",

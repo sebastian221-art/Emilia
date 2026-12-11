@@ -93,5 +93,29 @@ async function reiniciar() {
   await apagar(); await prender();
 }
 
-const acciones: Record<string, () => Promise<void>> = { estado, apagar, prender, reiniciar };
+/** npm run actualizar: baja lo nuevo aunque el internet esté inestable (limpia DNS y reintenta), instala
+ *  dependencias si cambiaron, actualiza los agentes y reinicia a Emilia. */
+async function actualizar() {
+  const antes = spawnSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).stdout.trim();
+  let ok = false;
+  for (let i = 1; i <= 6 && !ok; i++) {
+    if (esWin) spawnSync("ipconfig", ["/flushdns"], { stdio: "ignore" });
+    const r = spawnSync("git", ["pull"], { encoding: "utf8" });
+    ok = r.status === 0;
+    if (!ok) { console.log(`${C.y}Intento ${i}/6: ${(r.stderr || "").trim().split("\n").pop()}${C.r}`); await dormir(i * 5000); }
+    else console.log(r.stdout.trim());
+  }
+  if (!ok) { console.log(`${C.rojo}No pude bajar los cambios: el internet está fallando. Revisa el Wi-Fi y vuelve a correr npm run actualizar.${C.r}`); return; }
+  const despues = spawnSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).stdout.trim();
+  if (antes === despues) { console.log(`${C.g}Ya estabas al día.${C.r}`); return; }
+  const cambiados = spawnSync("git", ["diff", "--name-only", antes, despues], { encoding: "utf8" }).stdout;
+  const npmBin = esWin ? "npm.cmd" : "npm";
+  if (/package(-lock)?\.json/.test(cambiados)) { console.log("Instalando dependencias nuevas…"); spawnSync(npmBin, ["install"], { stdio: "inherit", shell: esWin }); }
+  if (/src\/db\/.*\.sql/.test(cambiados)) { console.log("Actualizando la base…"); spawnSync(npmBin, ["run", "migrate"], { stdio: "inherit", shell: esWin }); }
+  for (const s of ["crear-emilia", "crear-arca"]) if (cambiados.includes(`src/scripts/${s}.ts`)) { console.log(`Actualizando ${s.replace("crear-", "")}…`); spawnSync(process.execPath, ["--import", "tsx", `src/scripts/${s}.ts`], { stdio: "ignore" }); }
+  console.log("Reiniciando a Emilia…");
+  await reiniciar();
+}
+
+const acciones: Record<string, () => Promise<void>> = { estado, apagar, prender, reiniciar, actualizar };
 (acciones[orden] || estado)().then(() => process.exit(0)).catch((e) => { console.error(e?.message || e); process.exit(1); });
