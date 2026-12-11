@@ -6,6 +6,20 @@ import { fijarNoMolestar, ultimoCompleto } from "./avisos.js";
 const hora = (iso: string) => new Date(iso).toLocaleTimeString("es-CO", { timeZone: "America/Bogota", hour: "numeric", minute: "2-digit" });
 const NUM: Record<string, number> = { una: 1, un: 1, dos: 2, tres: 3, cuatro: 4, cinco: 5, seis: 6, ocho: 8, diez: 10, doce: 12, media: 0.5 };
 
+/** «Deja de llenarme de notificaciones», «no me escribas hasta que te diga», «dame un break»… → no molestar
+ *  (antes caía en «para todo» y los avisos seguían llegando). Va ANTES del botón de parar. */
+export async function atajoSilencio(texto: string): Promise<string | null> {
+  const t = texto.trim().toLowerCase();
+  if (t.length > 220) return null;
+  const pide = /(deja(r)? de (llenarme|mandarme|enviarme|escribirme)|no (me )?(escribas|mandes|env[ií]es) (nada|m[aá]s|notificaciones|avisos)|no me escribas hasta|no quiero (ser molestado|que me escribas|notificaciones)|dame un (break|respiro|descanso)|para (las|los) (notificaciones|avisos)|silencio total|c[aá]llate)/.test(t);
+  if (!pide) return null;
+  const hastaOrden = /hasta (que|q) (te|yo te) (d[eé]|diga|avise|escriba)|hasta nueva orden|hasta que vuelva/.test(t);
+  const h = t.match(/(\d+)\s*(horas?|h\b)/);
+  const horas = h ? Number(h[1]) : hastaOrden ? 24 : 3;
+  const hasta = await fijarNoMolestar(horas);
+  return `Entendido, silencio. No te escribo hasta ${hastaOrden ? "que me digas «ya puedes escribirme»" : `las ${hora(hasta!)}`}, salvo algo urgente de verdad. Lo demás te lo guardo.`;
+}
+
 export async function atajoJefe(texto: string): Promise<string | null> {
   const t = texto.trim().toLowerCase().replace(/[¡!¿?.]+$/g, "").replace(/^[¡¿]/, "").trim();
   if (t.length > 80) return null;

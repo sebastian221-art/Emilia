@@ -66,7 +66,8 @@ app.use("/vendor/three", express.static(path.resolve("node_modules/three"), { in
 const INICIO = Date.now();
 app.get("/api/salud", async (_req, res) => {
   const t = Date.now();
-  const db = await query("SELECT 1").then(() => true).catch(() => false);
+  // La base se mide aparte con su propio tope: si está lenta, Emilia sigue viva (el vigía no debe reiniciarla por eso).
+  const db = await Promise.race([query("SELECT 1").then(() => true).catch(() => false), new Promise<boolean>((r) => setTimeout(() => r(false), 4000))]);
   res.status(db ? 200 : 503).json({ ok: db, db, ms_db: Date.now() - t, arriba_seg: Math.round((Date.now() - INICIO) / 1000), pid: process.pid, version: process.env.EMILIA_VERSION || null });
 });
 

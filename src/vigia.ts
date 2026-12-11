@@ -14,7 +14,7 @@
 //  (scripts/windows/instalar-inicio.ps1).
 // ─────────────────────────────────────────────────────────────────────────────
 import "dotenv/config";
-import { spawn, execFileSync, type ChildProcess } from "node:child_process";
+import { spawn, execFile, execFileSync, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { redactar } from "./seguridad/secretos.js";
@@ -133,10 +133,14 @@ async function alCaer(motivo: string) {
   setTimeout(() => arrancar(`tras caída (${motivo})`), espera);
 }
 
+let ultimaRevision = 0;
 async function revisarSalud() {
   if (!hijo || apagando || Date.now() < enPausaHasta || Date.now() - arrancadoEn < GRACIA_MS) return;
+  // Si entre una revisión y otra pasó mucho más de lo normal, el PC estuvo dormido o congelado: no es culpa de Emilia.
+  const ahora = Date.now(), hueco = ultimaRevision ? ahora - ultimaRevision : 0; ultimaRevision = ahora;
+  if (hueco > CADA_MS * 3) { if (fallosSalud) log(`[vigía] El PC estuvo dormido o congelado ${Math.round(hueco / 1000)} s: no cuento eso como falla.`); fallosSalud = 0; return; }
   try {
-    const r = await fetch(`http://127.0.0.1:${PORT}/api/salud`, { signal: AbortSignal.timeout(10_000) });
+    const r = await fetch(`http://127.0.0.1:${PORT}/api/salud`, { signal: AbortSignal.timeout(25_000) });
     const j: any = await r.json().catch(() => ({}));
     fallosSalud = 0;
     if (!j.db) {
@@ -156,7 +160,8 @@ async function revisarSalud() {
 // ── Actualizaciones (solo con tu OK) ──
 async function buscarActualizacion() {
   try {
-    git("fetch", "--quiet");
+    // fetch en segundo plano: con red lenta (PC recién prendido) el vigía no se queda congelado esperándolo
+    await new Promise<void>((ok, mal) => execFile("git", ["fetch", "--quiet"], { cwd: RAIZ, timeout: 120_000, windowsHide: true }, (e) => (e ? mal(e) : ok())));
     const n = Number(git("rev-list", "--count", "HEAD..@{u}"));
     if (!n) return;
     const hash = git("rev-parse", "--short", "@{u}");
@@ -263,7 +268,8 @@ if (process.argv[1] && /vigia\.(ts|js|mjs)$/.test(process.argv[1]) && !process.e
   delete estado.apagadaEn; guardar();
   const horaAct = process.env.VIGIA_HORA_ACTUALIZACIONES || "04:30";
   let ultimoDia = "";
-  setInterval(() => { const d = new Date(), hm = d.toTimeString().slice(0, 5), dia = d.toDateString(); if (hm >= horaAct && dia !== ultimoDia) { ultimoDia = dia; buscarActualizacion(); } }, 60_000);
+  const vigiaDesde = Date.now();
+  setInterval(() => { const d = new Date(), hm = d.toTimeString().slice(0, 5), dia = d.toDateString(); if (Date.now() - vigiaDesde > 15 * 60_000 && hm >= horaAct && dia !== ultimoDia) { ultimoDia = dia; buscarActualizacion(); } }, 60_000);   // nunca en los primeros 15 min: el PC recién prendido va lento
   let saliendo = false;
   const salir = async () => {
     if (saliendo) { if (hijo) matarArbol(hijo); process.exit(0); }   // segundo Ctrl+C: salir ya

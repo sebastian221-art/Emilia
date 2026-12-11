@@ -105,7 +105,8 @@ function conCacheEnHistorial(messages: any[]): any[] {
   return copia;
 }
 
-const SIN_TEMPERATURA = new Set<string>();   // modelos que no aceptan temperature (se aprende en la primera llamada)
+const SIN_TEMPERATURA = new Set<string>();
+const SIN_FORZAR = new Set<string>();       // modelos que no aceptan tool_choice any/tool (se aprende igual)   // modelos que no aceptan temperature (se aprende en la primera llamada)
 
 export async function llamarClaude(
   mensajes: ChatCompletionMessageParam[],
@@ -127,12 +128,14 @@ export async function llamarClaude(
     system: bloquesSystem(system),
     messages: conCacheEnHistorial(messages),
     tools: toolsA.length ? toolsA : undefined,
-    tool_choice: toolsA.length ? (op.forzarTool ? { type: "any" } : { type: "auto" }) : undefined,
+    tool_choice: toolsA.length ? (op.forzarTool && !SIN_FORZAR.has(modelo) ? { type: "any" } : { type: "auto" }) : undefined,
   });
   let resp: any;
   try { resp = await get().messages.create(cuerpo(!SIN_TEMPERATURA.has(modelo)) as any); }
   catch (e: any) {
-    if (/temperature/i.test(String(e?.message || "")) && !SIN_TEMPERATURA.has(modelo)) { SIN_TEMPERATURA.add(modelo); resp = await get().messages.create(cuerpo(false) as any); }
+    const m = String(e?.message || "");
+    if (/tool_choice/i.test(m) && op.forzarTool && !SIN_FORZAR.has(modelo)) { SIN_FORZAR.add(modelo); resp = await get().messages.create(cuerpo(!SIN_TEMPERATURA.has(modelo)) as any).catch(async (e2: any) => { if (/temperature/i.test(String(e2?.message || ""))) { SIN_TEMPERATURA.add(modelo); return get().messages.create(cuerpo(false) as any); } throw e2; }); }
+    else if (/temperature/i.test(m) && !SIN_TEMPERATURA.has(modelo)) { SIN_TEMPERATURA.add(modelo); resp = await get().messages.create(cuerpo(false) as any); }
     else throw e;
   }
   const texto = (resp.content || []).filter((b: any) => b.type === "text").map((b: any) => b.text).join("\n").trim();

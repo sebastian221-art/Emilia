@@ -70,7 +70,7 @@ const ESQ_RECIBIDO = {
     fechas: { type: "array", items: { type: "object", properties: { titulo: { type: "string" }, inicio: { type: "string", description: "ISO 8601 con zona -05:00" }, fin: { type: "string" }, lugar: { type: "string" } }, required: ["titulo", "inicio"] }, description: "Citas, reuniones, vencimientos o eventos con fecha concreta (para la agenda)." },
     requiere_respuesta: { type: "boolean" },
     respuesta_sugerida: { type: "string", description: "Si pide respuesta: qué se le podría contestar, en 1 línea." },
-    alerta_seguridad: { type: "string", description: "Solo si parece fraude/phishing o pide datos sensibles: por qué. Vacío si no." },
+    alerta_seguridad: { type: "string", description: "SOLO si hay señales concretas de fraude/phishing o pide datos sensibles: por qué, en una frase. Si no hay señales, déjalo VACÍO (no escribas 'sin alerta', 'ninguna', 'parece legítimo')." },
     adjuntos: { type: "array", items: { type: "object", properties: { nombre: { type: "string" }, resumen: { type: "string" } }, required: ["nombre", "resumen"] }, description: "Una línea por adjunto con lo que contiene." },
   },
   required: ["quien", "categoria", "importancia", "resumen", "requiere_respuesta"],
@@ -130,11 +130,22 @@ function esPersonaImportante(cfg: ConfigIris, correo: string | null, nombre: str
 export const refCorreo = (id: string) => `#${id.slice(0, 5)}`;
 
 /** Aviso de correo CORTO (1–3 líneas), como te lo diría una persona. El detalle: «lee el correo #ref». */
+/** ¿La "alerta" del modelo es de verdad una alerta? ("Sin alerta fuerte…", "Ninguna…" no lo son). */
+export function alertaReal(t: unknown): string | null {
+  const s = String(t ?? "").trim();
+  if (!s) return null;
+  if (/^(⚠️\s*)?(sin\b|ningun|ninguna|no hay|no se ve|no veo|vac[ií]o|nada|parece (un |una )?(correo |notificaci[oó]n |boletín )?(leg[ií]tim|real|normal)|leg[ií]tim|ok\b)/i.test(s)) return null;
+  if (!/phishing|fraude|estafa|sospech|suplant|robar|malicios|enga[ñn]|falso|falsa|credencial|contraseñ|datos (bancarios|sensibles|personales)|no reconoc|posible/i.test(s)) return null;
+  return s;
+}
+const quienCorto = (q: string | null) => (q ? q.replace(/\s*[(—–-].*$/, "").replace(/\s*<.*$/, "").trim().slice(0, 40) || q.slice(0, 40) : q);
+
 export function textoAviso(f: FilaCorreo): string {
-  const quien = f.quien || f.de_nombre || f.de_correo;
+  const quien = quienCorto(f.quien) || f.de_nombre || f.de_correo;
   const resumen = String(f.resumen || "").split(/\n|(?<=[.!?])\s/)[0].slice(0, 160);
-  const accion = f.acciones[0] ? `\n👉 ${f.acciones[0].que}${f.acciones[0].fecha_limite ? ` (antes del ${f.acciones[0].fecha_limite})` : ""}` : "";
-  return `📧 *${quien}*: ${f.asunto || "(sin asunto)"}${resumen ? ` — ${resumen}` : ""} ${refCorreo(f.id)}${accion}${f.alerta_seguridad ? `\n⚠️ ${f.alerta_seguridad}` : ""}`;
+  const accion = f.acciones[0] && ["urgente", "responder", "accion"].includes(String(f.categoria)) ? `\n👉 ${f.acciones[0].que}${f.acciones[0].fecha_limite ? ` (antes del ${f.acciones[0].fecha_limite})` : ""}` : "";
+  const alerta = alertaReal(f.alerta_seguridad);
+  return `📧 *${quien}*: ${resumen || f.asunto || "(sin asunto)"} ${refCorreo(f.id)}${accion}${alerta ? `\n⚠️ ${alerta.split(/(?<=[.!?])\s/)[0].slice(0, 160)}` : ""}`;
 }
 
 /** El aviso largo (cuando pides el detalle). */
@@ -166,6 +177,7 @@ export async function procesarMensaje(cuenta: string, direccion: "recibido" | "e
       : await estructurado(contextoJefe(cfg, cuenta) + "\nAnaliza este correo que ÉL envió.", contenido, "analizar_enviado", ESQ_ENVIADO);
   } catch (e: any) { a = { resumen: `(No pude analizarlo: ${String(e?.message || e).slice(0, 120)})`, categoria: "informativo", importancia: 3, quien: de?.name || de?.address }; }
   a = a || {};
+  a.alerta_seguridad = alertaReal(a.alerta_seguridad);   // el modelo a veces escribe "sin alerta…": eso no es alerta
   if (Array.isArray(a.adjuntos)) for (const x of a.adjuntos) { const ad = meta.find((y) => y.nombre === x.nombre); if (ad) ad.resumen = String(x.resumen || "").slice(0, 200); }
   const refs = Array.isArray(m.references) ? m.references.join(" ") : m.references || null;
   const vip = direccion === "recibido" && esPersonaImportante(cfg, de?.address || null, de?.name || null);
@@ -191,11 +203,12 @@ export async function procesarMensaje(cuenta: string, direccion: "recibido" | "e
 
   if (direccion === "recibido" && op.avisar !== false) {
     // Fraude que llegó a la bandeja de entrada (Gmail no lo mandó a Spam): siempre se avisa, aunque el modelo lo llame spam.
-    const fraude = !!a.alerta_seguridad;
+    const fraude = !!a.alerta_seguridad;   // ya filtrada por alertaReal
     const correoDe = (de?.address || "").toLowerCase();
     const silenciado = (cfg.correo_silenciados || []).some((s) => { const x = String(s).toLowerCase().trim(); return x && (x.startsWith("@") ? correoDe.endsWith(x) : x.includes("@") ? correoDe === x : correoDe.endsWith("@" + x) || correoDe.endsWith("." + x)); });
     // Boletines y listas de correo (traen List-Unsubscribe): nunca se avisan, salvo que sea alguien importante.
-    const boletin = !vip && (!!m.headers?.get?.("list-unsubscribe") || /no-?reply|newsletter|boletin|marketing|news@|info@/i.test(correoDe)) && a.categoria !== "urgente" && a.categoria !== "seguridad";
+    const lista = !!(m.headers?.get?.("list") as any)?.unsubscribe || !!m.headers?.get?.("list-unsubscribe") || (m.headerLines || []).some((h: any) => /^list-(unsubscribe|id)$/i.test(h.key));   // mailparser junta List-* en "list"
+    const boletin = !vip && a.categoria !== "urgente" && a.categoria !== "seguridad" && (a.categoria === "promocion" || (lista && (a.importancia || 0) < 4) || /newsletter|boletin|marketing|news@|promo/i.test(correoDe));
     if (!fraude && (silenciado || boletin)) {
       await query(`UPDATE correos SET estado = 'archivado' WHERE id = $1`, [f.id]);
       f.estado = "archivado";
@@ -218,6 +231,27 @@ export async function procesarMensaje(cuenta: string, direccion: "recibido" | "e
     else for (const x of f.compromisos) await ag.compromisoDesdeCorreo(f, x);
   } catch { /* agenda aún no disponible */ }
   return f;
+}
+
+/** Un solo aviso para muchos correos que llegaron juntos: lo importante en una línea cada uno, lo demás solo contado. */
+async function avisarBloque(filas: FilaCorreo[]) {
+  const cfg = await configIris();
+  const { fondoActivo } = await import("./componentes.js");
+  const fraudes = filas.filter((f) => alertaReal(f.alerta_seguridad));
+  const silenciado = (f: FilaCorreo) => (cfg.correo_silenciados || []).some((s) => { const x = String(s).toLowerCase().replace(/^@/, ""); return x && String(f.de_correo || "").endsWith(x); });
+  const importantes = filas.filter((f) => !fraudes.includes(f) && !silenciado(f) && !["promocion", "spam"].includes(String(f.categoria)) && ((f.importancia || 0) >= cfg.correo_avisar_desde || f.categoria === "urgente"));
+  for (const f of filas) await query(`UPDATE correos SET estado = CASE WHEN id = ANY($2::uuid[]) THEN 'avisado' WHEN categoria IN ('promocion','spam') THEN 'archivado' ELSE 'en_resumen' END, avisado_en = CASE WHEN id = ANY($2::uuid[]) THEN now() END WHERE id = $1 AND estado = 'nuevo'`, [f.id, [...importantes, ...fraudes].map((x) => x.id)]);
+  if (!fraudes.length && (!importantes.length || !(await fondoActivo("correo")))) return;
+  const linea = (f: FilaCorreo) => `• ${quienCorto(f.quien) || f.de_correo}: ${String(f.resumen || f.asunto || "").split(/(?<=[.!?])\s/)[0].slice(0, 110)} ${refCorreo(f.id)}`;
+  const resto = filas.length - importantes.length - fraudes.length;
+  const texto = [
+    `📬 Llegaron ${filas.length} correos.${importantes.length ? " Lo que importa:" : ""}`,
+    ...fraudes.slice(0, 3).map((f) => `⚠️ ${linea(f).slice(2)}`),
+    ...importantes.slice(0, 5).map(linea),
+    importantes.length > 5 ? `…y ${importantes.length - 5} más.` : "",
+    resto > 0 ? `${resto} eran publicidad o avisos automáticos: no te los muestro.` : "",
+  ].filter(Boolean).join("\n");
+  await avisarJefe(texto, "normal", "correo");
 }
 
 // ── Vigilante por cuenta ─────────────────────────────────────────────────────
@@ -283,7 +317,8 @@ export class VigilanteCorreo {
 
   private encolar(fn: () => Promise<unknown>) { this.cola = this.cola.then(fn).catch((e) => console.warn(`[correo ${this.cuenta.nombre}]`, e?.message || e)); return this.cola; }
 
-  /** Trae y procesa todo lo que llegó después del último UID visto. */
+  /** Trae y procesa todo lo que llegó después del último UID visto.
+   *  Si llegó un montón de una vez (el PC estuvo apagado), NO sale un aviso por correo: sale UNO solo con lo importante. */
   async procesarNuevos() {
     const c = this.cliente; if (!c?.usable) return;
     const [fila] = await query<{ ultimo_uid: string }>(`SELECT ultimo_uid FROM correo_cuentas WHERE cuenta = $1`, [this.cuenta.nombre]);
@@ -292,10 +327,13 @@ export class VigilanteCorreo {
     for await (const msg of c.fetch(`${desde + 1}:*`, { uid: true, size: true, source: { maxLength: LIMITE_FUENTE } } as any, { uid: true })) {
       if (msg.uid > desde) lote.push({ uid: msg.uid, fuente: msg.source as Buffer | undefined, size: (msg as any).size || 0 });
     }
+    const enBloque = lote.length > 3;
+    const filas: FilaCorreo[] = [];
     for (const x of lote.sort((p, q) => p.uid - q.uid)) {
-      if (x.fuente) await procesarMensaje(this.cuenta.nombre, "recibido", x.uid, x.fuente).catch((e) => console.warn(`[correo] uid ${x.uid}:`, e?.message || e));
+      if (x.fuente) { const f = await procesarMensaje(this.cuenta.nombre, "recibido", x.uid, x.fuente, { avisar: !enBloque }).catch((e) => { console.warn(`[correo] uid ${x.uid}:`, e?.message || e); return null; }); if (f) filas.push(f); }
       await query(`UPDATE correo_cuentas SET ultimo_uid = GREATEST(ultimo_uid, $2) WHERE cuenta = $1`, [this.cuenta.nombre, x.uid]);
     }
+    if (enBloque && filas.length) await avisarBloque(filas).catch((e) => console.warn("[correo] bloque:", e?.message || e));
   }
 
   /** Al conectar por primera vez: un solo mensaje con lo no leído de las últimas 24 h. */

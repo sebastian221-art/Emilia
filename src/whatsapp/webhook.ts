@@ -170,6 +170,13 @@ async function procesarEntrante(m: any) {
   const convRaiz = await obtenerOCrearConversacion(admin.id, "whatsapp", numero);
   const conv = agente.id === admin.id ? convRaiz : await obtenerOCrearConversacion(agente.id, "delegacion", convRaiz.id);
 
+  // ── «Deja de llenarme de notificaciones…» = silencio, no «parar todo» ──
+  if (esJefe && m.type === "text") {
+    const { atajoSilencio } = await import("../motor/atajos.js");
+    const rs = await atajoSilencio(m.text?.body || "");
+    if (rs) { await guardarMensajeEn(conv, "usuario", m.text.body); await enviarTextoWhatsapp(numero, rs); await guardarMensajeEn(conv, "agente", rs); return; }
+  }
+
   // ── Botón de emergencia: se procesa ANTES de la cola ──
   if (esJefe && m.type === "text" && RE_PARAR.test(m.text?.body || "")) {
     solicitarCancelacion(conv.id);
