@@ -28,7 +28,8 @@
         "prender": "tsx src/scripts/control.ts prender",
         "reiniciar": "tsx src/scripts/control.ts reiniciar",
         "examen": "tsx src/scripts/examen.ts",
-        "actualizar": "tsx src/scripts/control.ts actualizar"
+        "actualizar": "tsx src/scripts/control.ts actualizar",
+        "verificar": "tsc --noEmit -p . && tsx pruebas/salones.mts"
     },
     "dependencies": {
         "@anthropic-ai/sdk": "^0.131.0",

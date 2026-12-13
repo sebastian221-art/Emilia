@@ -112,7 +112,8 @@ async function actualizar() {
   const npmBin = esWin ? "npm.cmd" : "npm";
   if (/package(-lock)?\.json/.test(cambiados)) { console.log("Instalando dependencias nuevas…"); spawnSync(npmBin, ["install"], { stdio: "inherit", shell: esWin }); }
   if (/src\/db\/.*\.sql/.test(cambiados)) { console.log("Actualizando la base…"); spawnSync(npmBin, ["run", "migrate"], { stdio: "inherit", shell: esWin }); }
-  for (const s of ["crear-emilia", "crear-arca"]) if (cambiados.includes(`src/scripts/${s}.ts`)) { console.log(`Actualizando ${s.replace("crear-", "")}…`); spawnSync(process.execPath, ["--import", "tsx", `src/scripts/${s}.ts`], { stdio: "ignore" }); }
+  // v1: solo Emilia (los demás agentes están pausados; correr sus crear-* los reactivaría).
+  if (/src\/scripts\/crear-emilia\.ts|src\/motor\/salones\.ts/.test(cambiados)) { console.log("Actualizando Emilia (salones)…"); spawnSync(process.execPath, ["--import", "tsx", "src/scripts/crear-emilia.ts"], { stdio: "inherit" }); }
   console.log("Reiniciando a Emilia…");
   await reiniciar();
 }

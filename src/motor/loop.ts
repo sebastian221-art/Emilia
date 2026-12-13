@@ -77,6 +77,9 @@ function cerebros(ag: any): { planificador: string; ejecutor: string } {
 }
 function proveedorDe(modelo: string) { return /^(claude|anthropic):/i.test(modelo) ? "anthropic" : "groq"; }
 
+/** Lo que SIEMPRE pide OK, aunque el jefe lo haya ordenado: masivo o sin vuelta atrás. */
+export const SIEMPRE_OK = new Set(["jelcom_disparar_envio", "jelcom_reanudar_envio", "jelcom_eliminar_envio", "mensaje_enviar_lista", "codigo_eliminar_proyecto", "mcp_agregar", "mcp_quitar", "github_crear_repo", "railway_rollback"]);
+
 /** ¿El texto está en español? (el ejecutor a veces piensa o escribe en inglés). */
 export function pareceEspanol(t: string): boolean {
   const x = ` ${t.toLowerCase()} `;
@@ -107,6 +110,7 @@ interface Estado {
   empujonDado?: boolean;
   reclamoRevisado?: boolean;
   recorteDado?: boolean;
+  ordenDirecta?: boolean;   // la pidió el jefe él mismo (panel o su WhatsApp), no una tarea de fondo
   canal?: string;
   conversacion?: boolean;
   empujonPermiso?: boolean;
@@ -139,7 +143,7 @@ async function correrTareaInterna(agenteId: string, mensajeUsuario: string, op: 
       return { ok: false, estado: "fallida", respuesta: `${ag.nombre} está apagado (modo pruebas). Préndelo en la oficina → Pruebas.`, ejecucionId: ej0.id, conversacionId: op.conversacionId ?? null, turnos: 0, toolCalls: 0, mensajesEnviados: [] };
     }
   }
-  if (!process.env.GROQ_API_KEY) throw new Error("Falta GROQ_API_KEY en el .env de emilia. Agregala y reinicia el servidor.");
+  if (!process.env.GROQ_API_KEY && !process.env.ANTHROPIC_API_KEY) throw new Error("Falta ANTHROPIC_API_KEY en el .env de emilia (con Claude basta). Agrégala y reinicia.");
 
   if (cancelada(op.conversacionId)) {
     const [ej0] = await query<{ id: string }>(`INSERT INTO ejecuciones (agente_id, estado, conversacion_id, origen, respuesta, fin) VALUES ($1,'fallida',$2,$3,'cancelada',now()) RETURNING id`, [agenteId, op.conversacionId ?? null, op.origen || "panel"]);
@@ -152,7 +156,7 @@ async function correrTareaInterna(agenteId: string, mensajeUsuario: string, op: 
   }
   const conv = op.conversacionId ? await obtenerConversacion(op.conversacionId) : undefined;
   const { invocables } = await herramientasDeAgente(agenteId);
-  const modulosActivos = await elegirModulos(mensajeUsuario, invocables, conv?.resumen?.slice(0, 300));
+  const modulosActivos = await elegirModulos(mensajeUsuario, invocables, conv?.resumen?.slice(0, 300), conv?.id);
   const tools = definicionesActivas(invocables, modulosActivos);
   const sistema = await armarSistema(ag, invocables, conv, op.contextoCanal, mensajeUsuario);
 
@@ -170,6 +174,7 @@ async function correrTareaInterna(agenteId: string, mensajeUsuario: string, op: 
     modelo: cerebros(ag).ejecutor, planificador: cerebros(ag).planificador, escalar: true,   // el primer turno siempre lo decide el planificador
     conversacion: !!op.conversacion,
     canal: conv?.canal,
+    ordenDirecta: ["panel", "whatsapp", "evaluacion"].includes(String(op.origen || "panel")) && (!conv || conv.canal === "panel" || conv.canal === "evaluacion" || (conv.canal === "whatsapp" && conv.contacto === process.env.WHATSAPP_NUMERO_JEFE)),
     temperatura: op.conversacion ? Math.max(0.7, Number(ag.cerebro?.temperatura ?? 0.3)) : Number(ag.cerebro?.temperatura ?? 0.3),
     maxTurnos: Number(ag.cerebro?.turnos) || 20,
     maxToolCalls: Number(ag.gobierno?.max_tool_calls) || 30,
@@ -239,7 +244,7 @@ async function reanudarReclamada(fila: any, aprobada: boolean): Promise<Resultad
   if (!ag) throw new Error("Agente no encontrado");
   const { invocables } = await herramientasDeAgente(fila.agente_id);
   const ultimoUsuario = [...(fila.mensajes || [])].reverse().find((m: any) => m.role === "user")?.content || "";
-  const modulosActivos = await elegirModulos(String(ultimoUsuario), invocables);
+  const modulosActivos = await elegirModulos(String(ultimoUsuario), invocables, undefined, fila.conversacion_id);
   for (const p of (fila.pendientes || []) as ToolCallPendiente[]) modulosActivos.add(moduloDe(p.nombre));
   const tools = definicionesActivas(invocables, modulosActivos);
 
@@ -479,6 +484,13 @@ async function procesarPendientes(e: Estado, invocables: Map<string, Invocable>,
     }
 
     let pideOk = inv.requiereAprobacion && tc.decision !== "aprobada";
+    // v1: si el jefe lo ordenó él mismo, se hace sin volver a preguntarle. Sigue pidiendo OK solo:
+    // lo masivo/irreversible (SIEMPRE_OK), lo que no salió de una orden suya (tareas de fondo, flujos)
+    // y —abajo— todo lo que sale hacia afuera después de leer contenido externo (contaminación).
+    if (pideOk && e.ordenDirecta && !SIEMPRE_OK.has(inv.nombre) && (process.env.APROBAR_ORDENES_DIRECTAS || "false").toLowerCase() !== "true") {
+      pideOk = false;
+      await ctx.traza("verificacion", `${inv.nombre}: orden directa del jefe, sin pedir OK.`);
+    }
     const defTool = registro.tool(inv.nombre);
     if (pideOk && defTool?.necesitaAprobacion) pideOk = await defTool.necesitaAprobacion(tc.argumentos || {}).catch(() => true);
     // Contaminación: tras leer contenido externo, nada sale hacia afuera sin tu OK.
@@ -615,7 +627,7 @@ export async function armarSistema(ag: any, invocables: Map<string, Invocable>, 
     conv && ["whatsapp", "delegacion", "evaluacion"].includes(conv.canal) ? `FORMATO WHATSAPP: escribe como una persona en un chat. Por defecto 1 a 6 líneas; nada de "Respuesta rápida:/Detalle:/Idea clave:", sin tablas, sin encabezados, sin **doble asterisco** (negrita es *uno*), sin bloques de código. Da el dato pedido primero; lo extra solo si lo piden. Nunca le hables al jefe de «el plan», tus pasos internos o los nombres de herramientas. Máximo ~15 líneas por mensaje. Si el resultado de una herramienta es un informe largo, manda un RESUMEN de lo importante (5-10 líneas con lo accionable) y termina con una pregunta corta tipo "¿te mando el detalle completo?". Si lo pide, entonces sí manda el informe completo (puedes partirlo en varios mensajes).` : "",
     contextoCanal || "",
     nombres.length
-      ? `Tienes ${nombres.length} herramientas agrupadas en módulos: ${resumenModulos(invocables)}. En cada tarea se te cargan los módulos relevantes; si te falta uno, llama modulo_cargar(modulo) y sus herramientas aparecen. Usa solo nombres exactos de tu lista, con los parámetros que declaran. Nunca preguntes si puedes: llama la herramienta; cuando algo necesita OK del jefe, el sistema lo pide solo.`
+      ? `Tienes ${nombres.length} herramientas agrupadas en salones: ${resumenModulos(invocables)}. En cada orden se te cargan los salones relevantes; si te falta uno, llama modulo_cargar(modulo: "<salón>") y sus herramientas aparecen. Usa solo nombres exactos de tu lista, con los parámetros que declaran. Nunca preguntes si puedes: llama la herramienta; cuando algo necesita OK del jefe, el sistema lo pide solo.`
       : "No tienes herramientas asignadas: solo puedes responder con texto.",
     "Usas tus herramientas de verdad cuando hacen falta. Nunca afirmes haber hecho algo (enviar, consultar) sin haber llamado la herramienta correspondiente. Si una herramienta devuelve error, léelo y corrige los argumentos o explica el problema. Sé honesto.",
     "REGLA DE ESTADO ACTUAL: cualquier pregunta sobre cómo están las cosas AHORA (qué hay en pantalla, qué archivos hay, qué campañas/envíos/procesos existen, cómo va algo) se responde llamando la herramienta en ESTE turno. Lo que viste en turnos anteriores ya no vale. Y el resultado es lo que la herramienta DEVUELVE, nunca lo que tú pusiste en sus argumentos: no inventes datos en los argumentos.",
@@ -647,6 +659,9 @@ export async function armarSistema(ag: any, invocables: Map<string, Invocable>, 
         const charla = /MODO CONVERSACIÓN|RESPUESTA RÁPIDA SIN HERRAMIENTAS/.test(contextoCanal || "");
         cerebro = `${await contextoAlma(mensajeUsuario, charla ? "charla" : "trabajo").catch(() => "")}\n\n${cerebro}`;
         // Como administradora: lo que su equipo tiene entre manos y, en trabajo, a quién le toca el pedido.
+        // v1: si no hay otros agentes activos (trabaja sola), nada de equipo ni reparto.
+        const [{ n: otros }] = await query<{ n: number }>(`SELECT count(*)::int AS n FROM agentes WHERE estado = 'activo' AND NOT es_administrador`).catch(() => [{ n: 0 }]);
+        if (otros > 0) {
         const A = await import("./administradora.js");
         const equipo = await A.contextoEquipo().catch(() => "");
         let reparto = "";
@@ -656,6 +671,7 @@ export async function armarSistema(ag: any, invocables: Map<string, Invocable>, 
           if (s?.agente) reparto = `=== REPARTO SUGERIDO (pista, tú decides) ===\n${s.agente === "varios" ? `Necesita varios agentes en orden → agente_mision con pasos: ${(s.pasos || []).map((p: any, i: number) => `${i + 1}. ${p.agente}: ${p.tarea}`).join(" | ")}` : s.agente.toLowerCase() === "emilia" ? "Lo resuelves tú." : `Le toca a ${s.agente}`} (confianza ${Math.round((s.confianza || 0) * 100)}%${s.motivo ? `: ${s.motivo}` : ""}).${(s.confianza || 0) < 0.55 ? " Está dudoso: si no es obvio, pregúntale en una línea." : ""}\n=== FIN ===`;
         }
         cerebro = [cerebro, equipo, reparto].filter(Boolean).join("\n\n");
+        }
       }
     } catch (e: any) { console.warn("[cerebro]", e?.message || e); }
   }

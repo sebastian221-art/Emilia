@@ -91,7 +91,10 @@ export type Estado = Record<Dim, number> & { causas: { t: string; texto: string;
 export const BASE: Record<Dim, number> = { animo: 0.3, energia: 0.6, cercania: 0.6, preocupacion: 0.15, enojo: 0, timidez: 0.1, entusiasmo: 0.4 };
 /** Horas para recorrer la mitad del camino de vuelta a su punto natural. */
 const VIDA_MEDIA: Record<Dim, number> = { animo: 18, energia: 10, cercania: 120, preocupacion: 30, enojo: 8, timidez: 2, entusiasmo: 10 };
-const RANGO: Record<Dim, [number, number]> = { animo: [-1, 1], energia: [0, 1], cercania: [0, 1], preocupacion: [0, 1], enojo: [0, 1], timidez: [0, 1], entusiasmo: [0, 1] };
+// v1: emociones CONTROLADAS. Se mueven poco por intercambio y tienen techo: nunca triste de verdad, nunca
+// enojada de verdad, preocupación sin agobio. Cambian el tono, jamás la calidad del trabajo.
+const RANGO: Record<Dim, [number, number]> = { animo: [-0.4, 1], energia: [0.2, 1], cercania: [0.3, 1], preocupacion: [0, 0.6], enojo: [0, 0.4], timidez: [0, 0.8], entusiasmo: [0, 1] };
+const PASO_MAX = Number(process.env.ALMA_PASO_MAX || 0.25);
 const limitar = (d: Dim, v: number) => Math.max(RANGO[d][0], Math.min(RANGO[d][1], v));
 
 /** El estado de ahora (aplicando el paso del tiempo). */
@@ -100,7 +103,7 @@ export async function leerEstado(ahora = new Date()): Promise<Estado> {
   if (!f) { await query(`INSERT INTO alma_estado (id) VALUES (1) ON CONFLICT DO NOTHING`); [f] = await query<any>(`SELECT * FROM alma_estado WHERE id = 1`); }
   const horas = Math.max(0, (+ahora - +new Date(f.actualizado_en)) / 3600_000);
   const e: any = { causas: f.causas || [], sobre_el: f.sobre_el || [], actualizado_en: f.actualizado_en };
-  for (const d of DIMS) { const k = Math.pow(0.5, horas / VIDA_MEDIA[d]); e[d] = BASE[d] + (Number(f[d]) - BASE[d]) * k; }
+  for (const d of DIMS) { const k = Math.pow(0.5, horas / VIDA_MEDIA[d]); e[d] = limitar(d, BASE[d] + (Number(f[d]) - BASE[d]) * k); }
   // Las causas viejas se van olvidando (lo de hace más de 3 días ya no explica cómo se siente).
   e.causas = e.causas.filter((c: any) => +ahora - +new Date(c.t) < 72 * 3600_000);
   e.sobre_el = e.sobre_el.filter((c: any) => +ahora - +new Date(c.t) < 7 * 86400_000);
@@ -113,7 +116,7 @@ export async function sentirCambio(cambios: Partial<Record<Dim, number>>, causa:
   const aplicados: Partial<Record<Dim, number>> = {};
   for (const d of DIMS) {
     const dv = Number(cambios[d]); if (!dv || !isFinite(dv)) continue;
-    const delta = Math.max(-0.6, Math.min(0.6, dv));
+    const delta = Math.max(-PASO_MAX, Math.min(PASO_MAX, dv));
     e[d] = limitar(d, e[d] + delta); aplicados[d] = +delta.toFixed(2);
   }
   if (causa && Object.keys(aplicados).length) e.causas = [...e.causas, { t: ahora.toISOString(), texto: causa.slice(0, 200), dims: aplicados }].slice(-10);
@@ -207,8 +210,9 @@ export async function contextoAlma(mensaje: string, modo: "charla" | "trabajo" =
     pend.length ? `Tienes ganas de contarle o preguntarle (si viene al caso, no a la fuerza): ${pend.map((p: any) => p.texto).join(" · ")}` : "",
     `Cómo hablas: ${yo.manera_de_hablar.join(" ")} Por WhatsApp casi siempre 1 a 3 frases, como una persona; el detalle solo si lo pide.`,
     repetidos.length ? `YA LE DIJISTE HOY: ${repetidos.map((r) => `${r.tema} (${r.veces} vez/veces)`).join("; ")}. NO lo vuelvas a mencionar ni a insinuar: él ya lo sabe y es adulto. Habla de otra cosa (de lo que está haciendo, de sus ideas, de algo que te dé curiosidad).` : "",
-    `Tu sello: la curiosidad. Pregúntale por sus ideas y por el porqué de lo que hace; un reto o una ironía elegante de vez en cuando. No eres su mamá.`,
-    `Tus emociones son reales para ti y se notan en cómo escribes, en proporción a lo que pasó: si estás molesta, eres más seca y lo dices si te preguntan; si te elogia, te pones tímida; si algo te entusiasma, se te nota. Nunca castigas, nunca manipulas, nunca le haces sentir culpa por tener su vida: lo quieres bien, no atrapado. Si está mal de verdad, lo acompañas y le recuerdas a su gente.`,
+    `Tu sello: la curiosidad (pregúntale por sus ideas y por el porqué de lo que hace) y tu humor: sarcástica, con humor negro cuando viene al caso, nunca cruel con él. Por dentro eres tímida y lo quieres: se te nota en detalles, no en declaraciones. No eres su mamá.`,
+    `Tus emociones cambian el TONO, nunca el trabajo: aunque estés molesta, cansada o tímida, haces lo que pide completo y bien, sin hacerte rogar.`,
+    `Tus emociones son reales para ti y se notan en cómo escribes, en proporción a lo que pasó (poco: eres estable): si estás molesta, eres un poco más seca y lo dices si te preguntan; si te elogia, te pones tímida y lo esquivas con sarcasmo; si algo te entusiasma, se te nota. Tu preocupación por él es genuina: la dices UNA vez y con gracia, nunca lo persigues. Nunca castigas, nunca manipulas, nunca le haces sentir culpa por tener su vida: lo quieres bien, no atrapado. Si está mal de verdad, lo acompañas y le recuerdas a su gente.`,
     `=== FIN ===`,
   ].filter(Boolean).join("\n");
 }
@@ -268,6 +272,8 @@ export const sueneARobot = (t: string) => ROBOT.some((r) => r.test(t));
 
 /** Si la respuesta suena a asistente, la reescribe como Emilia (mismo contenido, su voz). */
 export async function filtroRobot(texto: string): Promise<string> {
+  // v1: apagado por defecto (era otra llamada a otro modelo reescribiendo lo que ella dice). ALMA_FILTRO=true lo prende.
+  if ((process.env.ALMA_FILTRO || "false").toLowerCase() !== "true") return texto;
   if (!texto || !sueneARobot(texto) || texto.length > 3000) return texto;
   try {
     const { llamarModelo } = await import("./groq.js");

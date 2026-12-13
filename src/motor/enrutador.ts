@@ -12,9 +12,10 @@
 import type { ChatCompletionTool } from "groq-sdk/resources/chat/completions";
 import type { Invocable } from "./herramientas.js";
 import { llamarModelo } from "./groq.js";
+import { salonDe, salonesPara, SALONES } from "./salones.js";
 
 export const TOPE_GROQ = 128;
-const NUCLEO = new Set(["sistema", "memoria", "observar", "agente", "registro", "modulo", "archivo"]);
+const NUCLEO = new Set(["nucleo", "sistema", "memoria", "observar", "agente", "registro", "modulo", "archivo"]);
 const NUCLEO_TOOLS_EXTRA = ["biblioteca_consultar", "biblioteca_aportar", "biblioteca_usar"];
 const NUCLEO_TOOLS = new Set(["biblioteca_consultar", "biblioteca_aportar", "biblioteca_usar", "whatsapp_enviar_texto", "whatsapp_enviar_documento", "whatsapp_listar_adjuntos", "vision_analizar", "flujo_activos", "flujo_cancelar", "pc_ver_pantalla", "pc_elementos", "pc_leer_ventana", "pc_ventanas"]);
 
@@ -29,7 +30,13 @@ export const MODULOS_DESC: Record<string, string> = {
   aprender: "System: experimentos (pista), probar prompts con juez, curiosidad, vueltas del sistema", biblioteca: "red de conocimiento compartida: consultar por significado, aportar, integrar (guardiana), propuestas", web: "buscador interno: buscar en internet, leer páginas y PDFs, investigar con criterio (web_investigar)", entregar: "llevar un sandbox al repo real con un solo OK (commit, integrar, push, limpieza, reinicio)", clima: "clima por ciudad", archivo: "leer/listar archivos recibidos, convertir documentos en archivos", office: "Excel, Word y Outlook sin abrir la interfaz (celdas, documentos, correos)", grabacion: "grabar lo que hace el jefe en el PC y convertirlo en receta",
 };
 
-function moduloDe(nombre: string): string { return nombre.split("_")[0]; }
+/** El módulo de una herramienta: su SALÓN si es de la v1; si no, su prefijo. */
+function moduloDe(nombre: string): string { return salonDe(nombre) ?? nombre.split("_")[0]; }
+for (const s of SALONES) MODULOS_DESC[s.id] = `${s.nombre}: ${s.descripcion}`;
+MODULOS_DESC.nucleo = "lo básico (hora, memoria rápida, archivos recibidos, imágenes, WhatsApp al jefe, estado)";
+
+/** Salones usados hace poco en cada conversación: «¿y el otro?» sigue en el mismo salón. */
+const recientes = new Map<string, { s: string[]; t: number }>();
 
 /** Descripción de un módulo: la conocida, o derivada de sus propias tools (así las capacidades nuevas quedan enrutables solas). */
 function descModulo(m: string, invocables: Map<string, Invocable>): string {
@@ -45,8 +52,20 @@ export function resumenModulos(invocables: Map<string, Invocable>): string {
 }
 
 /** Elige módulos relevantes para el pedido. Devuelve el conjunto de módulos activos. */
-export async function elegirModulos(pedido: string, invocables: Map<string, Invocable>, contexto?: string): Promise<Set<string>> {
+export async function elegirModulos(pedido: string, invocables: Map<string, Invocable>, contexto?: string, convId?: string | null): Promise<Set<string>> {
   const todos = [...new Set([...invocables.keys()].map(moduloDe))];
+  // ── v1: salones. Por palabras (sin otro modelo), + los de los últimos 20 min de esta conversación.
+  if ([...invocables.keys()].some((n) => salonDe(n) && salonDe(n) !== "nucleo")) {
+    const activos = new Set(todos.filter((m) => NUCLEO.has(m)));
+    const pedidos = salonesPara(pedido);
+    const previo = convId ? recientes.get(convId) : undefined;
+    const elegidos = pedidos.length ? pedidos : salonesPara(contexto || "");
+    for (const m of elegidos) if (todos.includes(m)) activos.add(m);
+    // «¿y el otro?», «dale», «súbelo»: sin palabras de ningún salón → sigue en los de la orden anterior.
+    if (!pedidos.length && previo && Date.now() - previo.t < 20 * 60_000) for (const m of previo.s) if (todos.includes(m)) activos.add(m);
+    if (convId) { recientes.set(convId, { s: [...activos].filter((m) => !NUCLEO.has(m)).slice(-3), t: Date.now() }); if (recientes.size > 500) recientes.delete(recientes.keys().next().value!); }
+    return activos;
+  }
   const activos = new Set(todos.filter((m) => NUCLEO.has(m)));
   const candidatos = todos.filter((m) => !NUCLEO.has(m));
   if (invocables.size <= TOPE_GROQ - 1 || !candidatos.length) { for (const m of candidatos) activos.add(m); return activos; }
@@ -67,11 +86,12 @@ export async function elegirModulos(pedido: string, invocables: Map<string, Invo
 
 /** Definiciones para el modelo: núcleo + módulos activos + la pseudo-tool modulo_cargar. Recorta a 128. */
 export function definicionesActivas(invocables: Map<string, Invocable>, activos: Set<string>): ChatCompletionTool[] {
-  const lista = [...invocables.values()].filter((i) => activos.has(moduloDe(i.nombre)) || NUCLEO_TOOLS.has(i.nombre));
+  const v1 = [...invocables.keys()].some((n) => salonDe(n) && salonDe(n) !== "nucleo");   // por salones: el núcleo es el de salones.ts
+  const lista = [...invocables.values()].filter((i) => activos.has(moduloDe(i.nombre)) || (!v1 && NUCLEO_TOOLS.has(i.nombre)));
   // Sin "requiere aprobación" en lo que ve el modelo: el sistema la pide solo, y si el modelo lo lee, pregunta por texto y no actúa.
   const defs: ChatCompletionTool[] = lista.map((i) => ({ type: "function", function: { name: i.nombre, description: i.descripcion.replace(/\s*Requiere aprobación[^.]*\.?/gi, "").trim(), parameters: i.parametros as any } }));
   const faltan = [...new Set([...invocables.keys()].map(moduloDe))].filter((m) => !activos.has(m));
-  if (faltan.length) defs.push({ type: "function", function: { name: "modulo_cargar", description: `Carga las herramientas de un módulo que no tienes activo ahora. Módulos disponibles: ${faltan.map((m) => `${m} (${descModulo(m, invocables)})`).join("; ")}. Después de cargarlo, sus herramientas aparecen en tu lista.`, parameters: { type: "object", properties: { modulo: { type: "string", description: "Nombre del módulo." } }, required: ["modulo"] } } });
+  if (faltan.length) defs.push({ type: "function", function: { name: "modulo_cargar", description: `Carga las herramientas de un salón (módulo) que no tienes activo ahora. Úsalo si la orden necesita algo que no ves en tu lista. Disponibles: ${faltan.map((m) => `${m} (${descModulo(m, invocables)})`).join("; ")}. Después de cargarlo, sus herramientas aparecen en tu lista.`, parameters: { type: "object", properties: { modulo: { type: "string", description: "Nombre del módulo." } }, required: ["modulo"] } } });
   return defs.slice(0, TOPE_GROQ);
 }
 

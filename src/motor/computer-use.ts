@@ -34,6 +34,8 @@ const dormir = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 // ── Perfiles ─────────────────────────────────────────────────────────────────
 export async function obtenerPerfil(nombre = "general"): Promise<PerfilPc> {
+  // v1: el perfil del hospital está apagado (HOSPITAL_ACTIVO=true lo vuelve a habilitar; sus candados siguen igual).
+  if (nombre === PERFIL_HOSPITAL.nombre && (process.env.HOSPITAL_ACTIVO || "false").toLowerCase() !== "true") throw new Error("El perfil del hospital está apagado en la v1 de Emilia.");
   const [f] = await query<{ config: any }>(`SELECT config FROM pc_perfiles WHERE nombre = $1`, [nombre]).catch(() => [] as any[]);
   if (f) return normalizarPerfil({ ...f.config, nombre });
   if (nombre === PERFIL_GENERAL.nombre) return PERFIL_GENERAL;

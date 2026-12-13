@@ -122,7 +122,8 @@ async function correrCaso(c: Caso): Promise<ResultadoCaso> {
   const { correrTarea } = await import("../motor/loop.js");
   const { obtenerOCrearConversacion } = await import("../dominio/conversaciones.js");
   const { registro } = await import("../registro/registro.js");
-  const [ag] = await query<{ id: string; nombre: string }>(`SELECT id, nombre FROM agentes WHERE lower(nombre) = lower($1) AND estado = 'activo' LIMIT 1`, [c.agente]);
+  // v1: los demás agentes están pausados; sus habilidades las hace Emilia (por salones).
+  const [ag] = await query<{ id: string; nombre: string }>(`SELECT id, nombre FROM agentes WHERE estado = 'activo' AND (lower(nombre) = lower($1) OR es_administrador) ORDER BY (lower(nombre) = lower($1)) DESC LIMIT 1`, [c.agente]);
   const base = { id: c.id, agente: c.agente, habilidad: c.habilidad, pedido: c.pedido, tools: [] as string[] };
   if (!ag) return { ...base, ok: false, nota: 0, ms: 0, respuesta: "", fallas: ["el agente no existe o no está activo"], juez: null };
   const conv = await obtenerOCrearConversacion(ag.id, "evaluacion", `arca-examen:${c.id}`);

@@ -309,6 +309,9 @@ function reaccionar(m: Monitor, r: Resultado, incidenteId: string) {
           const { reiniciarProceso } = await import("./runtime.js");
           const p = await obtenerProyecto(m.config.proyecto);
           if (p) { const x = await reiniciarProceso(p).catch((e) => ({ ok: false, error: String(e?.message || e) })); await anotarAccion(incidenteId, `Reinicié ${p.nombre} (${(x as any).ok ? "arrancó" : `falló: ${(x as any).error}`}).`); }
+        } else if ((process.env.AUTOREPARAR || "false").toLowerCase() !== "true") {
+          // v1: nada de reparar código sola. Se avisa (el aviso del incidente ya va) y él decide.
+          if (await marcarUnaVez(m.id, "escalado", incidenteId)) await anotarAccion(incidenteId, "Reinicié 2 veces y no levanta. No toco el código sola: dime «revisa por qué se cae X» y lo miro con Claude Code.");
         } else if (await marcarUnaVez(m.id, "escalado", incidenteId)) {
           await anotarAccion(incidenteId, "Reinicié 2 veces y no levanta: se lo pasé a Sage para que encuentre la causa y lo arregle (con tu OK para subir).");
           const { escalarASage } = await import("../skills/guardia.js");

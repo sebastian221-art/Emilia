@@ -35,7 +35,7 @@ function limpiarPensamiento(t: string): string {
 /** Analiza 1 a 3 imágenes (buffers) con una pregunta o pidiendo descripción. */
 export async function analizarImagenes(imagenes: { contenido: Buffer; mime: string }[], op: OpcionesVision = {}): Promise<ResultadoVision> {
   const modelo = MODELO_VISION();
-  if (!process.env.GROQ_API_KEY) return { ok: false, error: "Falta GROQ_API_KEY.", modelo };
+  if (!process.env.GROQ_API_KEY && !process.env.ANTHROPIC_API_KEY) return { ok: false, error: "Falta GROQ_API_KEY.", modelo };
   if (!imagenes.length) return { ok: false, error: "No hay imágenes.", modelo };
   if (imagenes.length > 3) imagenes = imagenes.slice(0, 3);
 
@@ -51,6 +51,21 @@ export async function analizarImagenes(imagenes: { contenido: Buffer; mime: stri
   const contenido: any[] = [{ type: "text", text: texto }];
   for (const im of imagenes) contenido.push({ type: "image_url", image_url: { url: `data:${im.mime || "image/jpeg"};base64,${im.contenido.toString("base64")}` } });
 
+  // v1: con Claude activo, la visión también va a Claude (un solo proveedor).
+  const { soloClaude } = await import("./groq.js");
+  if (soloClaude()) {
+    try {
+      const { clienteAnthropic, resolverModeloClaude } = await import("./anthropic.js");
+      const mod = resolverModeloClaude(process.env.VISION_MODELO_CLAUDE || "claude:sonnet");
+      const partes: any[] = imagenes.map((im) => ({ type: "image", source: { type: "base64", media_type: /png|webp|gif/.test(im.mime) ? im.mime.replace("jpg", "jpeg") : "image/jpeg", data: im.contenido.toString("base64") } }));
+      partes.push({ type: "text", text: texto.replace(/^\/no_think\n/, "") });
+      const r: any = await clienteAnthropic().messages.create({ model: mod, max_tokens: op.maxTokens ?? 900, messages: [{ role: "user", content: partes }] });
+      const limpio = (r.content || []).filter((c: any) => c.type === "text").map((c: any) => c.text).join("").trim();
+      if (!limpio) return { ok: false, error: "Claude no devolvió texto.", modelo: mod };
+      if (op.json) { try { return { ok: true, texto: limpio, json: JSON.parse(limpio.replace(/```json|```/g, "").trim()), modelo: mod }; } catch { return { ok: true, texto: limpio, modelo: mod }; } }
+      return { ok: true, texto: limpio, modelo: mod };
+    } catch (e: any) { return { ok: false, error: `Visión (Claude): ${e?.error?.message || e?.message || e}`, modelo }; }
+  }
   try {
     const resp = await groq().chat.completions.create({
       model: modelo,

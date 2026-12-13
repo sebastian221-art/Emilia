@@ -9,6 +9,11 @@ function get() {
 }
 
 export const MODELO_POR_DEFECTO = "openai/gpt-oss-120b";
+
+/** v1: todo el pensamiento va a Claude (un proveedor). Groq queda solo para transcribir voz.
+ *  SOLO_CLAUDE=false en el .env vuelve al comportamiento viejo. */
+export const soloClaude = () => !!process.env.ANTHROPIC_API_KEY && (process.env.SOLO_CLAUDE || "true").toLowerCase() !== "false" && (process.env.CLAUDE_API_ACTIVA || "true").toLowerCase() !== "false";
+const aClaude = (m: string) => (/^(claude|anthropic):/i.test(m) ? m : "claude:haiku");   // tareas de fondo baratas → Haiku
 let avisoClaudeDado = false;
 
 export interface RespuestaModelo {
@@ -35,7 +40,8 @@ export async function llamarModelo(
   modeloUOpciones: string | OpcionesModelo = MODELO_POR_DEFECTO,
   forzarToolLegado = false
 ): Promise<RespuestaModelo> {
-  const op: OpcionesModelo = typeof modeloUOpciones === "string" ? { modelo: modeloUOpciones, forzarTool: forzarToolLegado } : modeloUOpciones;
+  const op: OpcionesModelo = typeof modeloUOpciones === "string" ? { modelo: modeloUOpciones, forzarTool: forzarToolLegado } : { ...modeloUOpciones };
+  if (soloClaude()) op.modelo = aClaude(op.modelo || MODELO_POR_DEFECTO);
   // Solo pruebas: un modelo falso inyectado (nunca se define en producción).
   if ((globalThis as any).__modeloPrueba) return (globalThis as any).__modeloPrueba(mensajes, tools, op);
   const { verificarTopeGlobal } = await import("../seguridad/gasto.js");
@@ -84,6 +90,7 @@ function anotarFallo(p: string, e: any) {
   if (fallos[p].length >= 3) { abiertoHasta[p] = ahora + 180_000; console.warn(`[modelos] ${p} falló ${fallos[p].length} veces en 2 min: uso el plan B por 3 min.`); }
 }
 function modeloRespaldo(modelo: string): string | null {
+  if (soloClaude()) return null;   // v1: sin respaldo cruzado entre proveedores
   const claudeActiva = !!process.env.ANTHROPIC_API_KEY && (process.env.CLAUDE_API_ACTIVA || "true").toLowerCase() !== "false";
   if (proveedorDe(modelo) === "claude") return process.env.MODELO_RESPALDO_GROQ || MODELO_POR_DEFECTO;
   return claudeActiva && process.env.MODELO_RESPALDO_CLAUDE !== "no" ? (process.env.MODELO_RESPALDO_CLAUDE || "claude:haiku") : null;

@@ -154,10 +154,12 @@ async function procesarEntrante(m: any) {
       if (mVolver) { await quitarDuenoCanal(numero); await fijarModo(numero, "trabajo"); await enviarTextoWhatsapp(numero, "Volviste con Emilia."); return; }
       const [ag] = await query<any>(`SELECT id, nombre, estado FROM agentes WHERE lower(nombre)=lower($1) LIMIT 1`, [mCambio![1]]);
       if (!ag) return;   // no era un nombre de agente: sigue como mensaje normal
-      if (ag.estado !== "activo") { await enviarTextoWhatsapp(numero, `${ag.nombre} está ${ag.estado}.`); return; }
+      if (ag.estado !== "activo") { await quitarDuenoCanal(numero); }   // v1: los demás agentes están pausados → lo atiende Emilia (sigue abajo)
+      else {
       await fijarDuenoCanal(numero, ag.id); await fijarModo(numero, "trabajo");
       await enviarTextoWhatsapp(numero, `Ahora hablas con *${ag.nombre}*. Escribe "volver" para regresar con Emilia.`);
       return;
+      }
     }
     const { duenoCanal } = await import("./dueno-canal.js");
     const dueno = await duenoCanal(numero);

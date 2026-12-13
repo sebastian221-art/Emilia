@@ -13,28 +13,32 @@ export interface Funcion { id: string; nombre: string; agente: string; que: stri
 
 /** Las funciones de fondo (las que corren solas). El id es el de la tarea del reloj. */
 export const FUNCIONES: Funcion[] = [
-  { id: "correo", nombre: "Avisos de correo", agente: "Iris", que: "Lee cada correo que llega y te avisa lo importante." },
-  { id: "recordatorios", nombre: "Recordatorios y agenda", agente: "Iris", que: "Te recuerda lo agendado a su hora." },
-  { id: "vigilancia", nombre: "Vigilancia de servicios", agente: "Iris", que: "Revisa PC, base, copias, Railway, correo, tareas programadas." },
-  { id: "any", nombre: "Calidad de Any", agente: "Iris", que: "Revisa las conversaciones de Any cada 15 min." },
-  { id: "any_informe", nombre: "Informe semanal de Any", agente: "Iris", que: "Resumen semanal de Any." },
-  { id: "resumen", nombre: "Resumen del día (Iris)", agente: "Iris", que: "Resumen de la mañana/noche." },
-  { id: "diferidos", nombre: "Entregar avisos guardados", agente: "Iris", que: "Al terminar el silencio, entrega lo guardado." },
+  { id: "correo", nombre: "Avisos de correo", agente: "Emilia", que: "Lee cada correo que llega y te avisa lo importante." },
+  { id: "recordatorios", nombre: "Recordatorios y agenda", agente: "Emilia", que: "Te recuerda lo agendado a su hora." },
+  { id: "vigilancia", nombre: "Vigilancia de servicios", agente: "Emilia", que: "Revisa PC, base, copias, Railway, correo, tareas programadas." },
+  { id: "any", nombre: "Calidad de Any", agente: "Emilia", que: "Revisa las conversaciones de Any cada 15 min." },
+  { id: "any_informe", nombre: "Informe semanal de Any", agente: "Emilia", que: "Resumen semanal de Any." },
+  { id: "resumen", nombre: "Resumen del día (Iris)", agente: "Emilia", que: "Resumen de la mañana/noche." },
+  { id: "diferidos", nombre: "Entregar avisos guardados", agente: "Emilia", que: "Al terminar el silencio, entrega lo guardado." },
   { id: "radar", nombre: "Radar de novedades", agente: "Soga", que: "Busca novedades de tus temas." },
   { id: "sueno", nombre: "Sueño de la memoria", agente: "Lara", que: "Consolida la memoria de noche." },
-  { id: "captura", nombre: "Captura de recuerdos", agente: "Lara", que: "Saca recuerdos de cada conversación." },
+  { id: "captura", nombre: "Captura de recuerdos", agente: "Emilia", que: "Saca recuerdos de cada conversación." },
   { id: "lyra", nombre: "Mensajes de terceros", agente: "Lyra", que: "Avisos y propuestas cuando te escribe alguien." },
   { id: "gestiones", nombre: "Gestiones en curso", agente: "Lyra", que: "Sigue las conversaciones que Lyra lleva por ti." },
   { id: "wa_personal", nombre: "Revisión de tu WhatsApp personal", agente: "Lyra", que: "Revisión programada de WhatsApp de escritorio." },
   { id: "system", nombre: "Noche de System", agente: "System", que: "Medir, sensores y adaptación." },
-  { id: "flujos", nombre: "Flujos que se repiten", agente: "Iris", que: "Flujos con espera, como vigilar_servicio (revisa un servicio cada 5 min)." },
-  { id: "disparadores", nombre: "Tareas programadas (cron)", agente: "Iris", que: "Ronda de guardia y automatizaciones por horario." },
+  { id: "flujos", nombre: "Flujos que se repiten", agente: "Emilia", que: "Flujos con espera, como vigilar_servicio (revisa un servicio cada 5 min)." },
+  { id: "disparadores", nombre: "Tareas programadas (cron)", agente: "Emilia", que: "Ronda de guardia y automatizaciones por horario." },
   { id: "emilia_encargos", nombre: "Seguimiento de encargos", agente: "Emilia", que: "Avisa demoras y reintenta lo delegado." },
   { id: "emilia_resumen", nombre: "Resumen del equipo", agente: "Emilia", que: "Junta lo no urgente en un mensaje." },
   { id: "emilia_noche", nombre: "Diario y curiosidad de Emilia", agente: "Emilia", que: "Su diario y lo que investiga de noche." },
   { id: "emilia_iniciativa", nombre: "Iniciativas de Emilia", agente: "Emilia", que: "A veces te escribe ella primero." },
   { id: "alma_sentir", nombre: "Emociones de Emilia", agente: "Emilia", que: "Cómo se siente tras cada conversación." },
 ];
+
+/** v1: lo que viene APAGADO salvo que lo prendas a mano en Pruebas (no se borra nada). */
+export const APAGADO_V1 = new Set(["fondo:radar", "fondo:sueno", "fondo:lyra", "fondo:gestiones", "fondo:wa_personal", "fondo:system",
+  "fondo:emilia_encargos", "fondo:emilia_resumen", "fondo:emilia_noche", "fondo:emilia_iniciativa"]);
 
 let cache: Map<string, { activo: boolean }> = new Map();
 let cacheT = 0;
@@ -53,6 +57,7 @@ async function refrescar(forzar = false) {
 export async function activo(id: string): Promise<boolean> {
   await refrescar();
   if (cache.get(id)?.activo === false) return false;
+  if (!cache.has(id) && APAGADO_V1.has(id)) return false;
   if (id.startsWith("fondo:")) {
     const ag = agentesDeFondo.get(id.slice(6));
     if (ag && cache.get(`agente:${ag}`)?.activo === false) return false;
@@ -67,7 +72,7 @@ export interface Componente { id: string; tipo: "agente" | "fondo"; nombre: stri
 export async function listar(): Promise<Componente[]> {
   const ags = await query<{ nombre: string; mision: string | null }>(`SELECT nombre, identidad->>'mision' AS mision FROM agentes WHERE estado = 'activo' ORDER BY nombre`).catch(() => [] as any[]);
   const filas = new Map((await query<any>(`SELECT * FROM componentes`).catch(() => [] as any[])).map((x: any) => [x.id, x]));
-  const de = (id: string) => filas.get(id) || { activo: true, prueba: "pendiente", nota: "", probado_en: null };
+  const de = (id: string) => filas.get(id) || { activo: !APAGADO_V1.has(id), prueba: "pendiente", nota: "", probado_en: null };
   const out: Componente[] = [];
   const orden = ["emilia", "iris", "lyra", "lara", "soga", "sage", "system", "echo", "arca"];
   ags.sort((a, b) => (orden.indexOf(a.nombre.toLowerCase()) + 99) % 99 - (orden.indexOf(b.nombre.toLowerCase()) + 99) % 99);
