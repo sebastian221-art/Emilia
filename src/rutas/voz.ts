@@ -13,6 +13,9 @@ export const rutasVoz = Router();
 const CONTEXTO_VOZ = `${CONTEXTO_CONVERSACION}
 ADEMÁS ESTÁN HABLANDO POR VOZ, en vivo, desde su computador: lo que escribas se convierte en tu voz y él te oye. Responde como se habla: frases cortas, 1 a 3 oraciones, sin listas, sin símbolos, sin emojis, sin URLs ni ids. Si él se queda a mitad de una idea, déjalo seguir con una respuesta breve. Si necesitas usar una herramienta, hazlo rápido y cuenta el resultado en una frase.`;
 
+export const RE_PARAR_VOZ = /^\s*(emilia[\s,.!¡]*)?(silencio|c[aá]llate|c[aá]llese|para(le)?|detente|basta|shh+|ya,? para)[\s.!]*$/i;
+export const RE_NOMBRE = /\b(emilia|emili|emilie|amelia|emilio|emilía)\b/i;
+
 async function emilia() {
   const [a] = await query<any>(`SELECT * FROM agentes WHERE lower(nombre)='emilia' AND estado='activo' ORDER BY creado_en LIMIT 1`);
   if (!a) throw new Error("Emilia no existe o no está activa.");
@@ -45,6 +48,10 @@ rutasVoz.post("/api/voz/charla", raw({ type: ["audio/*", "application/octet-stre
   if (!t.ok || !t.texto) return res.json({ ok: false, error: t.error || "No entendí." });
   const texto = t.texto.trim();
   if (/^(gracias|subt[ií]tulos|suscr[ií]bete|\.|…)+[.!\s]*$/i.test(texto) || texto.length < 2) return res.json({ ok: false, silencio: true });
+  // «Emilia, silencio» / «cállate» / «para»: se calla y no le llega al modelo.
+  if (RE_PARAR_VOZ.test(texto)) return res.json({ ok: false, parar: true, texto });
+  // Modo «escucha siempre» sin detector local: solo atiende si la llamaron por su nombre.
+  if (req.query.despertar === "1" && !RE_NOMBRE.test(texto)) return res.json({ ok: false, sinNombre: true, texto });
   console.log(`[voz] "${texto.slice(0, 60)}" (transcripción ${Date.now() - t0} ms)`);
   await charlaSSE(res, texto);
 });

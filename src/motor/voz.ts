@@ -40,7 +40,8 @@ export async function transcribir(contenido: Buffer, mime: string, idioma = "es"
 export interface Audio { contenido: Buffer; mime: string; nombre: string }
 
 export async function sintetizar(texto: string): Promise<{ ok: boolean; audio?: Audio; error?: string; proveedor: string }> {
-  const proveedor = (process.env.VOZ_PROVEEDOR || "edge").toLowerCase();
+  // v1: con llave de ElevenLabs, esa es la voz (salvo que VOZ_PROVEEDOR diga otra cosa).
+  const proveedor = (process.env.VOZ_PROVEEDOR || (process.env.ELEVENLABS_API_KEY ? "elevenlabs" : "edge")).toLowerCase();
   const limpio = prepararTexto(texto);
   if (!limpio) return { ok: false, error: "Nada que decir.", proveedor };
   try {

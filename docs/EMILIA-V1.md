@@ -1,0 +1,71 @@
+# Emilia v1
+
+Un solo agente (Emilia), bien hecho. Los demás agentes quedaron **pausados** (no borrados; la versión completa
+anterior está en la rama `v0-completo`).
+
+## Instalar / actualizar
+
+```
+npm run actualizar     # baja, migra la base, arma a Emilia v1 y reinicia
+npm run verificar      # compila + prueba que cada orden cargue el salón correcto
+```
+
+Panel: http://localhost:3000 (abre `/emilia`). Las páginas de antes siguen en Ajustes → «Páginas de antes».
+
+## Cómo trabaja
+
+- **Salones** (`src/motor/salones.ts`): Mensajería (correo personal y Jelcom, agenda, WhatsApp a terceros),
+  Jelcom Envíos (+ Railway, GitHub, la página), Any, Código e IA (Claude Code en sandbox), PC (archivos,
+  PowerShell, pantalla, computer use), Web, y Emilia (memoria, carpetas, tareas programadas, vigilancia).
+  Cada orden carga solo los salones que pide (máx. 2) y el modelo ve entre 13 y ~45 herramientas.
+  Si le falta uno, lo carga ella (`modulo_cargar`). Un proyecto nuevo = un salón más en ese archivo.
+- **Un solo modelo**: Claude Sonnet en todo el bucle; lo de fondo con Claude Haiku. Groq solo transcribe voz.
+  `SOLO_CLAUDE=false` vuelve a lo de antes.
+- **Aprobaciones**: si tú lo ordenas, lo hace. Solo pide OK en: lo masivo/irreversible (disparar, reanudar o
+  borrar envíos, mensajes en lista…), lo que no salió de una orden tuya, y lo que sale hacia afuera después
+  de leer un correo/web (contaminación). `APROBAR_ORDENES_DIRECTAS=true` vuelve a pedir OK siempre.
+- **Personalidad**: prompt de identidad en `src/scripts/crear-emilia.ts`. Emociones controladas
+  (`src/motor/alma.ts`): pasos chicos, con techo; cambian el tono, nunca el trabajo.
+- **Apagado por defecto** (se prende en Ajustes → «Lo que corre solo»): radar, sueño, Lyra, gestiones,
+  WhatsApp personal, System, encargos/resumen del equipo, diario e iniciativa. Hospital: `HOSPITAL_ACTIVO`.
+  Reparar código solo: `AUTOREPARAR`.
+
+## Aprender de tus correcciones
+
+- En **Actividad → Lo que hizo** abres una tarea, escribes qué estuvo mal y cómo lo querías.
+- Por WhatsApp: «no, lo quería así…» → ella llama `leccion_aprender`.
+- Se guarda una **lección** en su salón (Actividad → Lecciones, y en el Cerebro). Entra a su contexto cuando
+  llega una orden parecida. Cada corrección deja además un **caso del examen**.
+
+## El examen real
+
+```
+npm run examen:sembrar   # saca casos de tus mensajes reales (los confirmas en Actividad → Examen)
+npm run examen           # corre todos con el modelo de verdad; lo que escribe queda simulado
+```
+
+Se califica el resultado (herramienta correcta, no usar la prohibida, terminar, cumplir el criterio).
+Sale con código 1 si la nota baja respecto a la mejor anterior: ese cambio no entra.
+El examen viejo de Arca sigue en `npm run examen:arca`.
+
+## Voz
+
+- **WhatsApp**: le mandas audio → te responde con audio (ElevenLabs si hay `ELEVENLABS_API_KEY`; si no, la voz
+  gratis de Microsoft). Si la respuesta tiene links, códigos o es larga, también va escrita.
+- **PC** (pestaña Emilia o el botón de voz arriba):
+  - «Escucha siempre»: un oído local (Whisper tiny en el navegador, nada sale del PC) espera «Emilia».
+    «Emilia, ¿qué correos tengo?» va directo; «Emilia…» + tono → la siguiente frase es la orden.
+  - Después de que responde, sigues hablando sin repetir su nombre unos segundos.
+  - Le hablas mientras habla → se calla y te escucha. «Emilia, silencio» / «cállate» / «para» → se calla.
+  - Mantener presionado el orbe o la barra espaciadora = hablar.
+
+## Panel
+
+- **Oficina**: solo Emilia, moviéndose al salón donde trabaja. La luz de cada placa es la salud de sus
+  conexiones. Clic en un salón: conexiones (con botón para poner/cambiar la llave), lo que hizo ahí,
+  lecciones, conocimiento, herramientas, y un cuadro para hablarle de ese tema.
+- **Emilia**: chat (panel y WhatsApp) y voz. Cada respuesta tiene «ver lo que hizo · corregir».
+- **Actividad**: haciendo ahora (con OK pendientes), lo que hizo, flujos, logs (+ importar), lecciones, examen.
+- **Cerebro**: carpetas en un lienzo (arrastrables); tocas una y ves/agregas lo que sabe.
+- **Ajustes**: todas las conexiones con su estado y latencia («Probar todo»), llaves (van al `.env`, nunca
+  por el chat), sistema (no molestar, reiniciar, apagar) y lo que corre solo.

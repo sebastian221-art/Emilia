@@ -35,6 +35,7 @@ import { rutasVoz } from "./rutas/voz.js";
 import { rutasOficina } from "./rutas/oficina.js";
 import { rutasArca } from "./rutas/arca.js";
 import { rutasSistema } from "./rutas/sistema.js";
+import { rutasV1 } from "./rutas/v1.js";
 import { rutasActividad } from "./rutas/actividad.js";
 import { iniciarReloj } from "./motor/eventos.js";
 import { limpiarArchivosViejos } from "./dominio/archivos.js";
@@ -61,6 +62,8 @@ app.get(/\.html$/, (req, res, next) => { const f = path.join(PUB, path.normalize
 app.use(express.static(PUB, { index: false }));
 // three.js para la oficina 3D (local: funciona sin internet).
 app.use("/vendor/three", express.static(path.resolve("node_modules/three"), { index: false, maxAge: "7d" }));
+app.use("/vendor/transformers", express.static(path.resolve("node_modules/@xenova/transformers/dist"), { index: false, maxAge: "7d" }));   // oído local («Emilia») en el navegador
+app.get("/comun/fetch.js", (_req, res) => { res.type("application/javascript").set("Cache-Control", "no-cache").send(ENVOLTORIO_FETCH); });
 
 // Salud: la usa el vigía (watchdog) para saber si Emilia sigue viva.
 const INICIO = Date.now();
@@ -90,6 +93,7 @@ app.use(rutasActividad);
 app.use(rutasOficina);
 app.use(rutasArca);
 app.use(rutasSistema);
+app.use(rutasV1);
 
 // ── Webhook de WhatsApp ──
 app.get("/webhook/whatsapp", verificarWebhook);
@@ -100,7 +104,8 @@ app.post("/webhook/whatsapp", recibirMensaje);
 // cada HTML que el servidor entrega recibe ese script inyectado: no hay que
 // tocar el <nav> de ninguna página para agregar una nueva.
 const MENU: { ruta: string; titulo: string; icono: string; abajo?: boolean }[] = [
-  { ruta: "/oficina", titulo: "Oficina", icono: "oficina" },
+  { ruta: "/emilia", titulo: "Emilia v1", icono: "voz" },
+  { ruta: "/oficina", titulo: "Oficina (vieja)", icono: "oficina" },
   { ruta: "/aprobaciones", titulo: "Aprobaciones", icono: "ok" },
   { ruta: "/actividad", titulo: "Actividad en vivo", icono: "pulso" },
   { ruta: "/biblioteca", titulo: "Cerebro (Lara)", icono: "cerebro" },
@@ -149,7 +154,9 @@ ${ENVOLTORIO_FETCH}
 /** Entrega un HTML inyectándole el menú compartido. */
 function enviarHtml(res: Response, ruta: string) {
   let html = readFileSync(ruta, "utf8");
-  if (!html.includes("/comun/menu.js")) {
+  if (html.includes("<!--sin-dock-->")) {   // páginas con su propia navegación (Emilia v1): solo el envoltorio de fetch
+    if (!html.includes("/comun/fetch.js")) html = html.replace("</head>", `<script src="/comun/fetch.js"></script>\n</head>`);
+  } else if (!html.includes("/comun/menu.js")) {
     const tag = `<script src="/comun/menu.js"></script>`;
     html = html.includes("</head>") ? html.replace("</head>", `${tag}\n</head>`) : tag + html;
   }
@@ -165,7 +172,8 @@ for (const p of PAGINAS) {
     else res.send(`<link rel="stylesheet" href="/comun/estilos.css"><script src="/comun/menu.js"></script><nav></nav><main style="max-width:1100px;margin:0 auto;padding:24px"><h1>Página "${p}"</h1><p class="sub">Todavía no construida — la armamos en su turno según el plan.</p></main>`);
   });
 }
-app.get("/", (_req, res) => res.redirect("/oficina"));
+app.get("/", (_req, res) => res.redirect("/emilia"));
+app.get(["/emilia", "/emilia/"], (_req, res) => enviarHtml(res, path.join(PUB, "emilia", "index.html")));
 // Lo viejo (crear agentes por UI, empresa, lista de agentes) ahora vive en la oficina.
 for (const viejo of ["/crear", "/empresa", "/agentes"]) app.get([viejo, `${viejo}/`], (_req, res) => res.redirect("/oficina"));
 

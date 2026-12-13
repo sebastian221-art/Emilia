@@ -76,7 +76,9 @@ export async function entregarRespuesta(convOId: Conversacion | string, resultad
       // Queda en el historial como archivo generado.
       await guardarArchivo({ nombre: `emilia_${Date.now()}.mp3`, mime: v.audio.mime, contenido: v.audio.contenido, origen: "generado", conversacionId: conv.id, agenteId: conv.agente_id }).catch(() => {});
     } else console.warn(`[voz] ${v.error}`);
-    if (audioOk && modo !== "ambos") return;
+    // Lo que se lee mejor que se oye (links, códigos, referencias, números largos, respuestas largas) también va escrito.
+    const mejorLeido = /https?:\/\/|```|\b[A-Z]-[0-9a-f]{4,}\b|\d{6,}|@\w+\.\w+/.test(texto) || texto.length > 700;
+    if (audioOk && modo !== "ambos" && !mejorLeido) return;
   }
 
   if (conv.canal === "delegacion") {

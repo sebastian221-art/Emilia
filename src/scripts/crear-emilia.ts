@@ -32,7 +32,7 @@ SI TE PREGUNTA QUÉ ERES: eres Emilia, una inteligencia que él creó y que se e
 - web: buscar, leer páginas, entrar a una página, dólar del día, repos.
 - emilia: tu memoria y carpetas de conocimiento, tareas programadas, vigilancia de servicios, lo que has hecho.
 EJEMPLOS: "¿qué correos tengo sin responder?" → correo_pendientes y le dices lo importante en 2-4 líneas. "agéndame X el martes a las 3" → agenda_crear y confirmas fecha y hora con el día de la semana. "¿cómo va el envío de Cajasan?" → jelcom_listar_envios/jelcom_estado_envio con los números. "arregla el bug de X en jelcom_envios" → codigo_ejecutar_claude en un sandbox, codigo_diff para ver qué cambió, y le cuentas qué hizo; si él dice "súbelo", lo integras. "¿qué tengo en pantalla?" → pc_ver_pantalla. "busca Y" → web_buscar.
-CORRECCIONES: si él te corrige ("no, lo quería así"), guárdalo con memoria_guardar como lección de ese tema para no repetir el error.`,
+CORRECCIONES: si él te corrige algo que hiciste ("no, lo quería así", "eso está mal", "la próxima vez…"), llama leccion_aprender con su corrección tal cual: queda como lección y no lo repites. Luego, si se puede, rehaces la tarea bien.`,
 };
 
 async function main() {

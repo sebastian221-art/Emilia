@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<!--sin-dock-->
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Emilia</title>
+<link rel="stylesheet" href="/emilia/emilia.css" />
+</head>
+<body>
+<header class="cab">
+  <canvas id="avatar" width="48" height="60" title="Emilia"></canvas>
+  <div class="quien">
+    <h1>Emilia</h1>
+    <div class="sub" id="animo">…</div>
+  </div>
+  <nav class="pestanas" id="pestanas">
+    <button data-p="oficina" class="on">Oficina</button>
+    <button data-p="emilia">Emilia</button>
+    <button data-p="actividad">Actividad</button>
+    <button data-p="cerebro">Cerebro</button>
+    <button data-p="ajustes">Ajustes</button>
+  </nav>
+  <div class="derecha">
+    <button class="orbe-mini" id="orbeMini" title="Escucha siempre: di «Emilia»"><i></i><span>Voz apagada</span></button>
+    <span class="pill" id="pillEstado"><i></i><span>…</span></span>
+  </div>
+</header>
+
+<main>
+  <!-- ═══ OFICINA ═══ -->
+  <section id="p-oficina" class="pagina on">
+    <div class="mapa-caja">
+      <canvas id="mapa"></canvas>
+      <div id="mapa-tip" class="tip" hidden></div>
+    </div>
+    <div class="salones" id="listaSalones"></div>
+  </section>
+
+  <!-- ═══ EMILIA (chat y voz) ═══ -->
+  <section id="p-emilia" class="pagina">
+    <div class="dos">
+      <div class="caja chat">
+        <div class="caja-cab"><h2>Conversación</h2><span class="sub">panel y WhatsApp</span></div>
+        <div class="hilo" id="hilo"></div>
+        <form class="escribir" id="formChat">
+          <textarea id="txtChat" rows="2" placeholder="Escríbele a Emilia… (Enter envía, Shift+Enter salto de línea)"></textarea>
+          <label class="chk"><input type="checkbox" id="conVoz" /> que responda con voz</label>
+          <button class="btn primario" type="submit">Enviar</button>
+        </form>
+      </div>
+      <div class="caja voz">
+        <div class="caja-cab"><h2>Hablar con ella</h2></div>
+        <button class="orbe" id="orbe" title="Mantén presionado para hablar"><span class="anillo"></span><canvas id="orbeCara" width="72" height="90"></canvas></button>
+        <div class="estado-voz" id="estadoVoz">Voz apagada</div>
+        <div class="nivel"><i id="nivelVoz"></i></div>
+        <div class="botones-voz">
+          <button class="btn" id="bSiempre">🎙 Escucha siempre</button>
+          <button class="btn" id="bCallar">🤫 Callar</button>
+        </div>
+        <p class="ayuda">Con «Escucha siempre», di <b>«Emilia»</b> y lo que necesitas (o solo su nombre y espera el tono). Mientras habla puedes interrumpirla. «Emilia, silencio» la calla. También: mantén presionado el orbe o la barra espaciadora.</p>
+        <div class="transcripcion" id="transVoz"></div>
+        <div class="aviso" id="avisoVoz"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ═══ ACTIVIDAD ═══ -->
+  <section id="p-actividad" class="pagina">
+    <nav class="sub-pestanas" id="subAct">
+      <button data-s="ahora" class="on">Haciendo ahora</button>
+      <button data-s="hecho">Lo que hizo</button>
+      <button data-s="flujos">Flujos</button>
+      <button data-s="logs">Logs</button>
+      <button data-s="lecciones">Lecciones</button>
+      <button data-s="examen">Examen</button>
+    </nav>
+    <div id="s-ahora" class="sub-pagina on"></div>
+    <div id="s-hecho" class="sub-pagina">
+      <div class="filtros"><input id="buscarHecho" placeholder="Buscar en pedidos y respuestas…" /><select id="salonHecho"><option value="">Todos los salones</option></select><button class="btn" id="recargarHecho">↻</button></div>
+      <div id="listaHecho" class="lista"></div>
+    </div>
+    <div id="s-flujos" class="sub-pagina"><div id="listaFlujos" class="lista"></div></div>
+    <div id="s-logs" class="sub-pagina">
+      <div class="filtros">
+        <select id="archivoLog"></select>
+        <select id="nivelLog"><option value="">Todo</option><option value="error">Errores</option><option value="aviso">Avisos</option></select>
+        <input id="filtroLog" placeholder="Filtrar texto…" />
+        <label class="btn"><input type="file" id="importarLog" accept=".log,.txt,.json,.md" multiple hidden />⬆ Importar logs</label>
+      </div>
+      <div id="importados" class="importados"></div>
+      <div id="vistaLog" class="log"></div>
+    </div>
+    <div id="s-lecciones" class="sub-pagina"><div id="listaLecciones" class="lista"></div></div>
+    <div id="s-examen" class="sub-pagina">
+      <div class="filtros">
+        <button class="btn" id="bSembrar">🌱 Sacar casos de mis mensajes</button>
+        <button class="btn primario" id="bCorrer">▶ Correr examen</button>
+        <button class="btn" id="bNuevoCaso">+ Caso</button>
+        <span id="progExamen" class="sub"></span>
+      </div>
+      <div id="corridas" class="corridas"></div>
+      <div id="listaCasos" class="lista"></div>
+    </div>
+  </section>
+
+  <!-- ═══ CEREBRO ═══ -->
+  <section id="p-cerebro" class="pagina">
+    <div class="filtros"><button class="btn" id="bNuevaCarpeta">+ Carpeta</button><button class="btn" id="bOrdenar">Ordenar</button><span class="sub">Arrastra las carpetas; toca una para abrirla.</span></div>
+    <div class="lienzo" id="lienzo"><div class="lienzo-mundo" id="mundo"></div></div>
+  </section>
+
+  <!-- ═══ AJUSTES ═══ -->
+  <section id="p-ajustes" class="pagina">
+    <div class="dos">
+      <div class="caja">
+        <div class="caja-cab"><h2>Conexiones</h2><span class="sub" id="probadoEn"></span><button class="btn" id="bProbar">Probar todo</button></div>
+        <div id="listaConex"></div>
+      </div>
+      <div>
+        <div class="caja">
+          <div class="caja-cab"><h2>Sistema</h2></div>
+          <div id="sistema"></div>
+          <div class="fila-botones">
+            <button class="btn" data-nm="1">No molestar 1 h</button><button class="btn" data-nm="3">3 h</button><button class="btn" data-nm="0">Quitar</button>
+            <button class="btn" id="bReiniciar">↻ Reiniciar</button><button class="btn peligro" id="bApagar">⏻ Apagar</button>
+          </div>
+        </div>
+        <div class="caja">
+          <div class="caja-cab"><h2>Llaves</h2><span class="sub">van al .env; nunca pasan por el chat ni por el modelo</span></div>
+          <div id="listaLlaves"></div>
+        </div>
+        <div class="caja">
+          <div class="caja-cab"><h2>Lo que corre solo</h2><span class="sub">apágalo sin borrar nada</span></div>
+          <div id="listaFondo"></div>
+        </div>
+        <div class="caja"><div class="caja-cab"><h2>Páginas de antes</h2></div><p class="sub"><a href="/oficina">Oficina vieja</a> · <a href="/flujos">Flujos</a> · <a href="/skills">Skills</a> · <a href="/tools">Herramientas</a> · <a href="/arca">Taller</a> · <a href="/biblioteca">Cerebro en nodos</a></p></div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<!-- Panel lateral (salón, tarea, carpeta) -->
+<aside class="cajon" id="cajon" hidden>
+  <button class="cerrar" id="cerrarCajon" title="Cerrar">✕</button>
+  <div id="cajonCuerpo"></div>
+</aside>
+<div class="velo" id="velo" hidden></div>
+
+<script src="/emilia/oficina.js"></script>
+<script src="/emilia/voz.js"></script>
+<script src="/emilia/app.js"></script>
+</body>
+</html>

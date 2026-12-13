@@ -26,6 +26,8 @@ import { historialParaModelo, resumirSiHaceFalta } from "./memoria.js";
 import { dentroDePresupuesto } from "./presupuesto.js";
 import { conContexto, fijarEjecucion } from "../seguridad/contexto.js";
 import { elegirModulos, definicionesActivas, esPseudoToolModulo, moduloDe, resumenModulos } from "./enrutador.js";
+import { SALONES } from "./salones.js";
+const SALONES_IDS = new Set(SALONES.map((s) => s.id));
 import { cancelada } from "./cancelacion.js";
 import { entregarTexto } from "./entrega.js";
 import { registro } from "../registro/registro.js";
@@ -161,8 +163,8 @@ async function correrTareaInterna(agenteId: string, mensajeUsuario: string, op: 
   const sistema = await armarSistema(ag, invocables, conv, op.contextoCanal, mensajeUsuario);
 
   const [ej] = await query<{ id: string }>(
-    `INSERT INTO ejecuciones (agente_id, estado, conversacion_id, origen, contaminada) VALUES ($1,'en_curso',$2,$3,$4) RETURNING id`,
-    [agenteId, conv?.id ?? null, op.origen || "panel", op.contaminada ? String(op.contaminada).slice(0, 300) : null]);
+    `INSERT INTO ejecuciones (agente_id, estado, conversacion_id, origen, contaminada, pedido, salones) VALUES ($1,'en_curso',$2,$3,$4,$5,$6) RETURNING id`,
+    [agenteId, conv?.id ?? null, op.origen || "panel", op.contaminada ? String(op.contaminada).slice(0, 300) : null, mensajeUsuario.slice(0, 4000), [...modulosActivos].filter((m) => m !== "nucleo" && SALONES_IDS.has(m))]);
   fijarEjecucion(ej.id);
 
   const mensajes: ChatCompletionMessageParam[] = [{ role: "system", content: sistema }];
@@ -433,7 +435,7 @@ async function procesarPendientes(e: Estado, invocables: Map<string, Invocable>,
     if (esPseudoToolModulo(tc.nombre)) {
       const m = String(tc.argumentos.modulo || "").toLowerCase().trim();
       const existe = [...invocables.keys()].some((n) => moduloDe(n) === m);
-      if (existe && e.modulosActivos) { e.modulosActivos.add(m); await ctx.traza("tool", `módulo cargado: ${m}`); }
+      if (existe && e.modulosActivos) { e.modulosActivos.add(m); await ctx.traza("tool", `módulo cargado: ${m}`); if (SALONES_IDS.has(m)) query(`UPDATE ejecuciones SET salones = array_append(salones, $2) WHERE id = $1 AND NOT ($2 = ANY(salones))`, [e.ejId, m]).catch(() => {}); }
       e.mensajes.push({ role: "tool", tool_call_id: tc.id, content: existe ? `Módulo ${m} cargado: ${[...invocables.keys()].filter((n) => moduloDe(n) === m).join(", ")}. Ya puedes llamar esas herramientas.` : `No existe el módulo "${m}". Módulos: ${[...new Set([...invocables.keys()].map(moduloDe))].join(", ")}.` });
       e.pendientes.shift();
       continue;
@@ -682,9 +684,12 @@ export async function armarSistema(ag: any, invocables: Map<string, Invocable>, 
     partes,
     contexto ? `=== CONTEXTO / DOCUMENTOS ===\n${contexto}\n=== FIN ===` : "",
   ].filter(Boolean).join("\n\n");
+  // v1: las lecciones que aprendió de las correcciones del jefe y vienen al caso para esta orden.
+  const lecciones = mensajeUsuario ? await import("./lecciones.js").then((l) => l.bloqueLecciones(mensajeUsuario)).catch(() => "") : "";
   const dinamico = [
     accionesRecientes,
     cerebro,
+    lecciones,
   ].filter(Boolean).join("\n\n");
   return dinamico ? `${estable}${MARCA_DINAMICO}${dinamico}` : estable;
 }

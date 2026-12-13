@@ -34,6 +34,12 @@ export const VARIABLES: Variable[] = [
   { nombre: "ANY_URL", pregunta: "URL del panel de Any", secreto: false, chequeo: "any" },
   { nombre: "ANY_USUARIO", pregunta: "Usuario de Any", secreto: false, chequeo: "any" },
   { nombre: "ANY_CLAVE", pregunta: "Clave de Any", secreto: true, chequeo: "any" },
+  { nombre: "JELCOM_API_KEY", pregunta: "Llave de la API externa de Jelcom Envíos", secreto: true, chequeo: "jelcom" },
+  { nombre: "JELCOM_URL", pregunta: "URL del backend de Jelcom Envíos (https://…)", secreto: false, chequeo: "jelcom", validar: (v) => (/^https?:\/\//.test(v) ? null : "Tiene que empezar con https://") },
+  { nombre: "ELEVENLABS_API_KEY", pregunta: "Llave de ElevenLabs (voz)", secreto: true, chequeo: "voz" },
+  { nombre: "ELEVENLABS_VOICE_ID", pregunta: "Id de la voz de ElevenLabs", secreto: false, chequeo: "voz" },
+  { nombre: "BRAVE_SEARCH_API_KEY", pregunta: "Llave de Brave Search (respaldo del buscador)", secreto: true, chequeo: "web" },
+  { nombre: "SEARXNG_URL", pregunta: "URL de SearXNG (http://127.0.0.1:8888)", secreto: false, chequeo: "web" },
   { nombre: "PG_BIN", pregunta: "Carpeta bin de PostgreSQL (C:\\Program Files\\PostgreSQL\\16\\bin)", secreto: false, chequeo: "pg_dump" },
   { nombre: "COPIAS_DIR", pregunta: "Carpeta para las copias (ideal: dentro de OneDrive)", secreto: false, chequeo: "copias" },
 ];

@@ -30,7 +30,7 @@ export const NUCLEO_V1 = [
   "sistema_ahora", "memoria_recordar", "memoria_guardar", "memoria_sobre_mi",
   "archivo_leer", "archivo_listar", "vision_analizar",
   "whatsapp_enviar_texto", "whatsapp_enviar_documento", "whatsapp_listar_adjuntos",
-  "observar_estado", "presupuesto_estado",
+  "observar_estado", "presupuesto_estado", "leccion_aprender",
 ];
 
 export const SALONES: Salon[] = [
@@ -38,7 +38,7 @@ export const SALONES: Salon[] = [
     id: "emilia", nombre: "Emilia · memoria y estado", color: "#a78bfa",
     descripcion: "Su memoria (lo que sabe de ti y de tus cosas), sus carpetas de conocimiento, las tareas programadas, la vigilancia de servicios y cómo va el sistema.",
     tools: ["memoria_olvidar", "memoria_persona", "personal_buscar", "personal_ver", "carpeta_listar", "carpeta_ver", "carpeta_crear", "carpeta_importar",
-      "conocimiento_guardar", "conocimiento_buscar", "conocimiento_listar", "cerebro_estado",
+      "conocimiento_guardar", "conocimiento_buscar", "conocimiento_listar", "cerebro_estado", "leccion_listar",
       "observar_logs", "observar_ejecuciones", "observar_actividad", "observar_flujos", "flujo_activos", "flujo_cancelar",
       "disparador_listar", "disparador_estado", "disparador_crear",
       "vigilancia_estado", "vigilancia_incidentes", "vigilancia_informe", "vigilancia_agregar", "vigilancia_quitar", "copia_ahora",

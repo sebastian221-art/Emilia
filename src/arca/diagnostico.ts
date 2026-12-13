@@ -316,6 +316,34 @@ async function any(): Promise<Omit<Chequeo, "ms">> {
   catch (e: any) { return { ...base, estado: "error", detalle: `No responde: ${String(e?.message || e).slice(0, 80)}` }; }
 }
 
+async function jelcom(): Promise<Omit<Chequeo, "ms">> {
+  const base = { id: "jelcom", mision: "servicios", nombre: "Jelcom Envíos (API externa)" };
+  if (vacio(process.env.JELCOM_API_KEY)) return { ...base, estado: "falta", detalle: "Falta JELCOM_API_KEY.", pasos: ["Jelcom Envíos → API externa → genera una llave", "Pégala en Ajustes"] };
+  const raiz = (process.env.JELCOM_URL || "https://backendjelcomenvios-production.up.railway.app").replace(/\/+$/, "");
+  const r = await fetchJ(`${raiz}/api/external/campanas`, { headers: { "x-api-key": process.env.JELCOM_API_KEY! } }, 25).catch((e) => ({ status: 0, ok: false, j: { error: String(e?.message || e) } }));
+  if (r.ok) return { ...base, estado: "ok", detalle: `Funciona · ${Array.isArray(r.j?.datos ?? r.j) ? (r.j?.datos ?? r.j).length : "?"} campaña(s).` };
+  if (r.status === 401 || r.status === 403) return { ...base, estado: "error", detalle: `La llave no sirve (${r.status}).`, pasos: ["Genera una llave nueva en Jelcom Envíos → API externa", "Pégala en Ajustes"] };
+  return { ...base, estado: "error", detalle: `No responde bien (${r.status || r.j?.error || "sin respuesta"}).`, pasos: ["Revisa que el backend esté arriba en Railway"] };
+}
+async function web(): Promise<Omit<Chequeo, "ms">> {
+  const base = { id: "web", mision: "servicios", nombre: "Buscador (SearXNG / Brave)" };
+  const searx = (process.env.SEARXNG_URL ?? "http://127.0.0.1:8888").replace(/\/+$/, "");
+  let sx = false; try { const r = await fetch(`${searx}/healthz`, { signal: AbortSignal.timeout(5000) }); sx = r.ok; } catch { /* apagado */ }
+  const brave = !vacio(process.env.BRAVE_SEARCH_API_KEY);
+  if (sx) return { ...base, estado: "ok", detalle: `SearXNG arriba${brave ? " · Brave de respaldo" : ""}.` };
+  if (brave) return { ...base, estado: "ok", detalle: "SearXNG apagado; busca con Brave." };
+  return { ...base, estado: "error", detalle: "SearXNG apagado y sin llave de Brave.", pasos: ["docker compose -f scripts/soga/docker-compose.yml up -d", "o pon BRAVE_SEARCH_API_KEY en Ajustes"] };
+}
+async function voz(): Promise<Omit<Chequeo, "ms">> {
+  const base = { id: "voz", mision: "servicios", nombre: "Voz (ElevenLabs + oído Groq)" };
+  const oido = !vacio(process.env.GROQ_API_KEY);
+  if (vacio(process.env.ELEVENLABS_API_KEY)) return { ...base, estado: oido ? "falta" : "error", detalle: `Sin ElevenLabs: habla con la voz gratis de Microsoft.${oido ? "" : " Y sin GROQ_API_KEY no puede oír audios."}`, pasos: ["elevenlabs.io → Profile → API key", "Pégala en Ajustes (y ELEVENLABS_VOICE_ID con la voz que elijas)"] };
+  const r = await fetchJ("https://api.elevenlabs.io/v1/user/subscription", { headers: { "xi-api-key": process.env.ELEVENLABS_API_KEY! } }).catch(() => ({ status: 0, ok: false, j: {} as any }));
+  if (!r.ok) return { ...base, estado: "error", detalle: `ElevenLabs respondió ${r.status || "nada"}.`, pasos: ["Revisa la llave de ElevenLabs"] };
+  const usados = r.j?.character_count, tope = r.j?.character_limit;
+  return { ...base, estado: oido ? "ok" : "error", detalle: `ElevenLabs funciona${tope ? ` · ${usados}/${tope} caracteres este mes` : ""}.${oido ? "" : " Falta GROQ_API_KEY para oír audios."}` };
+}
+
 // ─── Misión 6: autonomía ────────────────────────────────────────────────────
 async function arranque(): Promise<Omit<Chequeo, "ms">> {
   const base = { id: "arranque", mision: "autonomia", nombre: "Arranca con Windows" };
@@ -349,7 +377,7 @@ export const CHEQUEOS: Record<string, () => Promise<Omit<Chequeo, "ms">>> = {
   groq: () => probarGroq(), anthropic: () => probarAnthropic(), cerebro_llave: cerebroLlave,
   wa_token: waToken, wa_seguridad: waSeguridad, wa_plantillas: waPlantillas, tunel, webhook,
   equipo, docker, wa_escritorio: whatsappEscritorio, playwright: navegadores, claude_code: claudeCode,
-  google, railway, github, correo, any,
+  google, railway, github, correo, any, jelcom, web, voz,
   arranque, energia, pg_dump: pgDump, copias,
 };
 
