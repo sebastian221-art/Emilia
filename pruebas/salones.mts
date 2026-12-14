@@ -5,7 +5,7 @@ import { iniciarRegistro } from "../src/registro/cargar.js";
 import { herramientasDeAgente } from "../src/motor/herramientas.js";
 import { elegirModulos, definicionesActivas } from "../src/motor/enrutador.js";
 import { query, db } from "../src/db/cliente.js";
-await iniciarRegistro();
+{ const log = console.log; console.log = () => {}; await iniciarRegistro(); console.log = log; }   // sin la lista de 300 herramientas
 const [em] = await query<any>(`SELECT id FROM agentes WHERE lower(nombre)='emilia'`);
 const { invocables } = await herramientasDeAgente(em.id);
 const casos: [string, string[]][] = [

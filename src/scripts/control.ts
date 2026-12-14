@@ -44,7 +44,7 @@ async function estado() {
     console.log(`  Vigía: ${v?.vivo ? `${C.g}sí${C.r} (si se cae, se levanta sola)` : `${C.y}no${C.r} (si se cae, se queda caída)`}`);
     const r = (v?.reinicios || []).filter((x: any) => Date.now() - Date.parse(x.t) < 86_400_000);
     if (r.length) console.log(`  ${C.y}Se cayó ${r.length} vez/veces en 24 h${C.r} (último: ${r[r.length - 1].motivo})`);
-    console.log(`  Panel: http://127.0.0.1:${PORT}/oficina\n`);
+    console.log(`  Panel: http://127.0.0.1:${PORT}/emilia\n`);
     console.log(`${C.d}  npm run reiniciar · npm run apagar${C.r}\n`);
   } else {
     console.log(`\n${C.rojo}${C.b}○ Emilia está APAGADA${C.r}${v?.apagadaEn ? ` ${C.d}(la apagaste el ${new Date(v.apagadaEn).toLocaleString("es-CO")})${C.r}` : ""}`);
@@ -77,7 +77,7 @@ async function prender() {
     h.unref();
   }
   const ok = await esperar(async () => !!(await salud()), 90);
-  console.log(ok ? `${C.g}✔ Prendida.${C.r} Panel: http://127.0.0.1:${PORT}/oficina` : `${C.y}Todavía no responde. Arrancar puede tardar; mira en 1 min con npm run estado (o los logs en la carpeta logs).${C.r}`);
+  console.log(ok ? `${C.g}✔ Prendida.${C.r} Panel: http://127.0.0.1:${PORT}/emilia` : `${C.y}Todavía no responde. Arrancar puede tardar; mira en 1 min con npm run estado (o los logs en la carpeta logs).${C.r}`);
 }
 
 async function reiniciar() {
