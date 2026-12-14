@@ -46,6 +46,7 @@ export async function iniciarRegistro() {
   registrarTodo(c);
   const n = await sincronizarRegistro();
   console.log(`[registro] ${n.tools} tools · ${n.skills} skills · ${n.flujos} flujos cargados desde código.`);
+  if ((process.env.REGISTRO_DETALLE || "false") !== "true") return;   // la lista de 300 llenaba los logs en cada arranque
   for (const t of registro.tools()) console.log(`   ⚙ ${t.nombre} (${t.riesgo}${t.requiereAprobacion ? ", requiere aprobación" : ""})`);
   for (const s of registro.skills()) console.log(`   ◇ ${s.nombre} → [${s.tools.join(", ")}]`);
   for (const f of registro.flujos()) console.log(`   → ${f.nombre} (${f.pasos.length} pasos)`);

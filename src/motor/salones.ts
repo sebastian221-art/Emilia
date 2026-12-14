@@ -42,8 +42,8 @@ export const SALONES: Salon[] = [
       "observar_logs", "observar_ejecuciones", "observar_actividad", "observar_flujos", "flujo_activos", "flujo_cancelar",
       "disparador_listar", "disparador_estado", "disparador_crear",
       "vigilancia_estado", "vigilancia_incidentes", "vigilancia_informe", "vigilancia_agregar", "vigilancia_quitar", "copia_ahora",
-      "voz_hablar", "voz_transcribir", "voz_generar_audio"],
-    claves: /recuerd(a|as|o)\b|acu[eé]rdate|memoria|qu[eé] sabes de|olvida|\bnota\b|carpeta|conocimiento|tareas? programad|cada (d[ií]a|lunes|semana|hora)|todos los d[ií]as|\bflujos?\b|vigil|servicios?\b.*(ca[ií]d|arriba|bien)|c[oó]mo (est[aá]|va) el sistema|qu[eé] (hiciste|has hecho)|copia de seguridad|aud[ií]o|nota de voz|resp[oó]ndeme (con|en) voz/i,
+      "voz_hablar", "voz_transcribir", "voz_generar_audio", "arca_revisar", "arca_probar"],
+    claves: /\barca\b|conexi[oó]n(es)?|te ca[ií]ste|por qu[eé] (te )?(ca[ií]ste|reiniciaste|cerraste)|recuerd(a|as|o)\b|acu[eé]rdate|memoria|qu[eé] sabes de|olvida|\bnota\b|carpeta|conocimiento|tareas? programad|cada (d[ií]a|lunes|semana|hora)|todos los d[ií]as|\bflujos?\b|vigil|servicios?\b.*(ca[ií]d|arriba|bien)|c[oó]mo (est[aá]|va) el sistema|qu[eé] (hiciste|has hecho)|copia de seguridad|aud[ií]o|nota de voz|resp[oó]ndeme (con|en) voz/i,
     conexiones: [{ nombre: "Base de datos", env: ["DATABASE_URL"] }],
   },
   {
@@ -53,7 +53,7 @@ export const SALONES: Salon[] = [
       "iris_resumen", "iris_configurar", "agenda_listar", "agenda_crear", "agenda_cambiar",
       "contacto_buscar", "contacto_listar", "contacto_guardar", "contacto_permiso",
       "mensaje_enviar", "mensaje_enviar_lista", "mensaje_estado", "mensaje_recibidos", "mensaje_configurar", "whatsapp_enviar_plantilla"],
-    claves: /correo|mail|gmail|bandeja|inbox|responde(le)? a|redact|agenda|agend|cita|reuni[oó]n|recu[eé]rdame|recordatorio|calendario|ma[ñn]ana a las|contacto|esc[ií]bele|m[aá]ndale|av[ií]sale|whatsapp|mensaje|qui[eé]n me (escribi|ha escrito)|no me avises/i,
+    claves: /correo|mail|gmail|bandeja|inbox|responde(le)? a|redact|agenda|agend|cita|reuni[oó]n|recu[eé]rdame|recordatorio|calendario|ma[ñn]ana a las|contacto|esc[ií]bele|m[aá]ndale|av[ií]sale|whatsapp|mensaje|qui[eé]n me (escribi|ha escrito)|no me avises|no me molestes|molest|notificaci|avisos|no me escribas|break|spam|silencia/i,
     conexiones: [{ nombre: "WhatsApp Business", env: ["WHATSAPP_TOKEN", "WHATSAPP_PHONE_ID", "WHATSAPP_NUMERO_JEFE"] }, { nombre: "Correo (cuentas en la base)", env: [] }, { nombre: "Google Calendar", env: ["GOOGLE_CLIENT_ID"] }],
   },
   {

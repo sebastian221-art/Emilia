@@ -86,7 +86,9 @@
         <select id="archivoLog"></select>
         <select id="nivelLog"><option value="">Todo</option><option value="error">Errores</option><option value="aviso">Avisos</option></select>
         <input id="filtroLog" placeholder="Filtrar texto…" />
-        <label class="btn"><input type="file" id="importarLog" accept=".log,.txt,.json,.md" multiple hidden />⬆ Importar logs</label>
+        <button class="btn primario" id="exportarLog" title="Descarga lo que estás viendo, con los filtros">⬇ Exportar lo que veo</button>
+        <button class="btn" id="exportarCompleto" title="Descarga el archivo completo del día (claves tapadas)">⬇ Log completo</button>
+        <label class="btn" title="Traer un log de otro lado para verlo aquí"><input type="file" id="importarLog" accept=".log,.txt,.json,.md" multiple hidden />⬆ Importar</label>
       </div>
       <div id="importados" class="importados"></div>
       <div id="vistaLog" class="log"></div>

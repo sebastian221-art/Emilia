@@ -38,7 +38,14 @@ function salonesDeFila(f: any): string[] {
 const corto = (t: any, n = 300) => { const s = String(t ?? ""); return s.length > n ? s.slice(0, n) + "…" : s; };
 
 // ═══════════════════════════ ESTADO (oficina) ═══════════════════════════
+// El panel pregunta cada pocos segundos: una sola consulta a la vez y caché de 3 s.
+let cacheEstado: { t: number; v: any } | null = null, calculando: Promise<any> | null = null;
 r.get("/api/v1/estado", envolver(async () => {
+  if (cacheEstado && Date.now() - cacheEstado.t < 3000) return cacheEstado.v;
+  if (!calculando) calculando = calcularEstado().then((v) => { cacheEstado = { t: Date.now(), v }; return v; }).finally(() => { calculando = null; });
+  return calculando;
+}));
+async function calcularEstado() {
   const em = await emilia();
   const enCurso = await query<any>(`SELECT e.id, e.estado, e.inicio, ${PEDIDO_SQL} AS pedido, e.salones, ${TOOLS_SQL} AS tools,
       (SELECT p.detalle FROM pasos p WHERE p.ejecucion_id = e.id AND p.tipo IN ('tool','verificacion','aprobacion') ORDER BY p.creado_en DESC LIMIT 1) AS ultimo
@@ -58,7 +65,7 @@ r.get("/api/v1/estado", envolver(async () => {
     resumen: { tareasHoy: hoy?.tareas || 0, exitoHoy: hoy?.tareas ? Math.round((hoy.bien / Math.max(1, hoy.bien + hoy.mal)) * 100) : null, gastoHoy: gasto },
     salones: SALONES.map((s) => ({ id: s.id, nombre: s.nombre, color: s.color, descripcion: s.descripcion, salud: saludSalon(s.id, conex), trabajando: enCurso.some((x) => salonesDeFila(x).includes(s.id)) })),
   };
-}));
+}
 
 // ═══════════════════════════ SALONES ═══════════════════════════
 function infoTool(nombre: string) {
@@ -73,7 +80,7 @@ r.get("/api/v1/salones/:id", envolver(async (req) => {
   const em = await emilia();
   const herramientas = s.tools.map(infoTool).filter(Boolean);
   const tareas = await query<any>(`SELECT e.id, e.estado, e.inicio, e.fin, ${PEDIDO_SQL} AS pedido, left(e.respuesta, 240) AS respuesta, e.salones, ${TOOLS_SQL} AS tools
-    FROM ejecuciones e WHERE e.agente_id = $1 AND e.inicio > now() - interval '30 days' ORDER BY e.inicio DESC LIMIT 400`, [em.id]);
+    FROM ejecuciones e WHERE e.agente_id = $1 AND e.inicio > now() - interval '14 days' AND e.origen <> 'evaluacion' ORDER BY e.inicio DESC LIMIT 120`, [em.id]);
   const suyas = tareas.filter((t) => salonesDeFila(t).includes(s.id));
   const { listarLecciones } = await import("../motor/lecciones.js");
   const conex = await estadoConexionesCache();
@@ -113,8 +120,8 @@ r.get("/api/v1/hecho", envolver(async (req) => {
   const q = String(req.query.q || "").trim();
   const xs = await query<any>(`SELECT * FROM (SELECT e.id, e.estado, e.inicio, e.fin, e.origen, e.tool_calls, ${PEDIDO_SQL} AS pedido, left(e.respuesta, 400) AS respuesta, e.salones, ${TOOLS_SQL} AS tools,
       (SELECT count(*)::int FROM comentarios c WHERE c.ejecucion_id = e.id) AS comentarios
-    FROM ejecuciones e WHERE e.agente_id = $1 AND e.estado IN ('completada','fallida') ORDER BY e.inicio DESC LIMIT $2) t
-    WHERE ($3 = '' OR t.pedido ILIKE '%' || $3 || '%' OR t.respuesta ILIKE '%' || $3 || '%')`, [em.id, q ? 500 : lim, q]);
+    FROM ejecuciones e WHERE e.agente_id = $1 AND e.estado IN ('completada','fallida') AND e.origen <> 'evaluacion' ORDER BY e.inicio DESC LIMIT $2) t
+    WHERE ($3 = '' OR t.pedido ILIKE '%' || $3 || '%' OR t.respuesta ILIKE '%' || $3 || '%')`, [em.id, q ? 300 : lim, q]);
   const salon = String(req.query.salon || "");
   return xs.map((x) => ({ id: x.id, estado: x.estado, inicio: x.inicio, fin: x.fin, ms: x.fin ? +new Date(x.fin) - +new Date(x.inicio) : null, origen: x.origen, pedido: corto(x.pedido, 300), respuesta: corto(x.respuesta, 300), herramientas: (x.tools || []).filter(Boolean), salones: salonesDeFila(x), comentarios: x.comentarios }))
     .filter((x) => !salon || x.salones.includes(salon)).slice(0, lim);
@@ -171,6 +178,15 @@ r.get("/api/v1/logs", envolver(async (req) => {
   const n = Math.min(3000, Number(req.query.lineas) || 400);
   const lineas = texto.split(/\r?\n/).filter(Boolean).slice(-n).map((l) => redactar(l));
   return { archivo: elegido, archivos: archivos.map((a) => a.f).slice(0, 30), lineas: lineas.map(analizarLinea) };
+}));
+
+r.get("/api/v1/logs/descargar", envolver(async (req, res) => {
+  const dir = LOGS(), nombre = path.basename(String(req.query.archivo || ""));
+  if (!nombre || !/\.log$/.test(nombre) || !fs.existsSync(path.join(dir, nombre))) throw new Error("No existe ese log.");
+  const { redactar } = await import("../seguridad/secretos.js");
+  res.setHeader("Content-Type", "text/plain; charset=utf-8");
+  res.setHeader("Content-Disposition", `attachment; filename="${nombre.replace(/"/g, "")}"`);
+  res.send(redactar(fs.readFileSync(path.join(dir, nombre), "utf8")));
 }));
 
 /** Una línea de log → {hora, nivel, origen, texto}. Entiende los logs de Emilia, JSON y texto suelto. */

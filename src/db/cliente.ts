@@ -5,7 +5,8 @@ const { Pool } = pg;
 
 export const db = new Pool({
   connectionString: process.env.DATABASE_URL,
-  connectionTimeoutMillis: Number(process.env.PG_TIMEOUT_MS || 10_000),   // si la base no está, fallar rápido en vez de colgarse
+  connectionTimeoutMillis: Number(process.env.PG_TIMEOUT_MS || 10_000),
+  max: Number(process.env.PG_MAX || 20),   // panel + tareas + lo de fondo: con 10 se agotaba y /api/salud se colgaba   // si la base no está, fallar rápido en vez de colgarse
 });
 
 // Sin esto, un error de conexión (Postgres caído) tumba todo el proceso

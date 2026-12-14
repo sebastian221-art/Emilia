@@ -71,3 +71,7 @@ CREATE TABLE IF NOT EXISTS logs_importados (
 -- Cada tarea guarda su pedido y los salones que usó (para Actividad y la oficina).
 ALTER TABLE ejecuciones ADD COLUMN IF NOT EXISTS pedido TEXT;
 ALTER TABLE ejecuciones ADD COLUMN IF NOT EXISTS salones TEXT[] NOT NULL DEFAULT '{}';
+
+-- El panel filtra por agente + origen + fecha.
+CREATE INDEX IF NOT EXISTS idx_ejecuciones_panel ON ejecuciones(agente_id, origen, inicio DESC);
+CREATE INDEX IF NOT EXISTS idx_pasos_tool ON pasos(ejecucion_id) WHERE tipo = 'tool';

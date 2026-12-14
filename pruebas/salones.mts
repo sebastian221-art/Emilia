@@ -19,6 +19,10 @@ const casos: [string, string[]][] = [
   ["busca un repo popular de OCR en Python", ["web"]],
   ["¿a cuánto está el dólar hoy?", ["web"]],
   ["recuerda que mi color favorito es el morado", ["emilia"]],
+  ["deja de llenarme de notificaciones", ["mensajeria"]],
+  ["dile a iris que eso es spam", ["mensajeria"]],
+  ["dime por qué te caíste", ["emilia"]],
+  ["puedes ejecutar arca prueba?", ["emilia"]],
   ["hola, ¿cómo estás?", []],
 ];
 let mal = 0, maxTools = 0;

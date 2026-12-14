@@ -2,8 +2,13 @@
 (() => {
   const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
   const esc = (t) => String(t ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+  // Nada se queda en «Abriendo…» para siempre: a los 25 s se corta y se avisa.
   async function api(url, op = {}) {
-    const r = await fetch(url, op.body !== undefined ? { method: "POST", headers: { "Content-Type": "application/json" }, ...op, body: JSON.stringify(op.body) } : op);
+    const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), op.timeout || 25000);
+    let r;
+    try { r = await fetch(url, { signal: ctl.signal, ...(op.body !== undefined ? { method: "POST", headers: { "Content-Type": "application/json" }, ...op, body: JSON.stringify(op.body) } : op) }); }
+    catch (e) { throw new Error(e.name === "AbortError" ? "Emilia tarda demasiado en responder (¿está ocupada o el PC sin memoria?). Intenta de nuevo." : "No hay conexión con Emilia (¿está prendida?)."); }
+    finally { clearTimeout(t); }
     const j = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(j.error || `Error ${r.status}`);
     return j;
@@ -67,7 +72,7 @@
   // ═══ Salón ═══
   async function abrirSalon(id) {
     abrirCajon(`<div class="vacio">Abriendo…</div>`);
-    let s; try { s = await api(`/api/v1/salones/${id}`); } catch (e) { abrirCajon(`<div class="vacio">${esc(e.message)}</div>`); return; }
+    let s; try { s = await api(`/api/v1/salones/${id}`); } catch (e) { abrirCajon(`<div class="vacio">${esc(e.message)}<br><button class="btn" id="reintentar">Reintentar</button></div>`); $("#reintentar").onclick = () => abrirSalon(id); return; }
     const herr = (t) => `<div class="herr"><code>${esc(t.nombre)}</code> <span class="chip">${t.tipo}</span>${t.pideOk ? ` <span class="chip" style="--c:#fbbf24">pide OK si no lo ordenas tú</span>` : ""}<div class="d">${esc(t.descripcion)}</div></div>`;
     const grupos = { herramienta: s.herramientas.filter((t) => t.tipo === "herramienta"), otros: s.herramientas.filter((t) => t.tipo !== "herramienta") };
     abrirCajon(`
@@ -210,6 +215,16 @@
   $("#archivoLog").onchange = () => { importadoActual = null; cargarLogs(); };
   $("#nivelLog").onchange = () => (importadoActual ? cargarLogs() : pintarLog());
   $("#filtroLog").oninput = pintarLog;
+  // Exportar: lo que estás viendo (con filtros) o el archivo completo del día.
+  $("#exportarLog").onclick = () => {
+    const f = $("#filtroLog").value.toLowerCase(), n = $("#nivelLog").value;
+    const xs = (logActual || []).filter((l) => (!n || l.nivel === n) && (!f || `${l.origen} ${l.texto}`.toLowerCase().includes(f)));
+    const txt = xs.map((l) => `${l.hora || ""}\t${l.nivel}\t${l.origen}\t${l.texto}`).join("\n");
+    const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([txt], { type: "text/plain" }));
+    a.download = `emilia-logs-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-")}${n ? `-${n}` : ""}.txt`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    toast(`${xs.length} líneas exportadas`);
+  };
+  $("#exportarCompleto").onclick = () => { const a = $("#archivoLog").value; if (!a || importadoActual) return toast("Elige un log del día (no uno importado)."); location.href = `/api/v1/logs/descargar?archivo=${encodeURIComponent(a)}`; };
   $("#importarLog").onchange = async (e) => {
     for (const f of e.target.files) {
       try { const texto = await f.text(); const r = await api("/api/v1/logs/importar", { body: { nombre: f.name, texto } }); importadoActual = r.id; toast(`${f.name}: ${r.resumen.lineas} líneas, ${r.resumen.errores} errores`); }
@@ -386,7 +401,8 @@
   const avatar = () => { window.pintarEmilia?.($("#avatar"), 3); window.pintarEmilia?.($("#orbeCara"), 4); };
   (async () => {
     await refrescar(); refrescarSistema(); avatar();
-    setInterval(refrescar, 2500); setInterval(refrescarSistema, 15000);
+    // Solo pregunta con la pestaña visible (no carga a Emilia si no estás mirando).
+    setInterval(() => { if (!document.hidden) refrescar(); }, 4000); setInterval(() => { if (!document.hidden) refrescarSistema(); }, 20000);
     let p = "oficina"; try { p = localStorage.getItem("v1-pestana") || "oficina"; } catch {}
     const q = new URLSearchParams(location.search).get("p"); if (q) p = q;
     pagina(p);

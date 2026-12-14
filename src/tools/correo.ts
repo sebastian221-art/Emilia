@@ -87,7 +87,7 @@ export const correoPendientes: DefTool = {
     const prometido = await query<FilaCorreo>(`SELECT * FROM correos WHERE direccion = 'enviado' AND jsonb_array_length(compromisos) > 0 AND fecha > now() - interval '30 days' ORDER BY fecha DESC LIMIT 20`);
     const dias = (iso: string) => Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 86400_000));
     const partes = [
-      porResponder.length ? `📥 *Esperan tu respuesta* (${porResponder.length})\n${porResponder.map((f) => `• ${refCorreo(f.id)} ${f.quien || f.de_correo}: ${f.asunto} — hace ${dias(f.fecha)} día(s)`).join("\n")}` : "📥 No tienes correos pendientes por responder.",
+      porResponder.length ? `📥 *Esperan tu respuesta* (${porResponder.length})\n${porResponder.map((f) => `• ${refCorreo(f.id)} ${f.quien || f.de_correo}: ${f.asunto} — hace ${dias(f.fecha)} día(s)${(f as any).resumen ? `\n  de qué trata: ${String((f as any).resumen).slice(0, 220)}` : "\n  (sin resumen: si necesitas el contenido, léelo con correo_leer; no lo supongas)"}`).join("\n")}` : "📥 No tienes correos pendientes por responder.",
       esperando.length ? `📤 *Esperas respuesta de* (${esperando.length})\n${esperando.map((f) => `• ${refCorreo(f.id)} ${(f.para || "").split("<")[0].trim() || f.para}: ${f.asunto} — hace ${dias(f.fecha)} día(s)`).join("\n")}` : "",
       prometido.length ? `🤝 *Lo que prometiste*\n${prometido.flatMap((f) => f.compromisos.map((c) => `• ${c.que}${c.fecha_limite ? ` (para el ${c.fecha_limite})` : ""} — a ${(f.para || "").split("<")[0].trim()}`)).join("\n")}` : "",
     ].filter(Boolean);

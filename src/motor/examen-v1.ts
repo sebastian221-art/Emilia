@@ -47,7 +47,7 @@ export async function sembrarCasos(max = 50): Promise<{ nuevos: number; total: n
   for (let i = 0; i < candidatos.length; i += 10) {
     const lote = candidatos.slice(i, i + 10);
     const r = await estructurado(
-      `Armas el examen de Emilia, una asistente con herramientas agrupadas en salones. Para cada pedido real del jefe, di qué tendría que pasar para que esté BIEN resuelto: el salón, las herramientas que DEBE usar (al menos una de la lista; nombres exactos del catálogo; vacío si es charla), las que NO debe usar, y un criterio corto y verificable del resultado. Si el pedido es solo charla o no se puede examinar (depende de algo que ya pasó), marca examinable=false. Catálogo:\n${catalogo}`,
+      `Armas el examen de Emilia, una asistente con herramientas agrupadas en salones. Para cada pedido real del jefe, di qué tendría que pasar para que esté BIEN resuelto: el salón, las herramientas que SIRVEN para resolverlo (todas las razonables, 2 a 6, cualquiera vale; nombres exactos del catálogo; vacío si es charla), las que NO debe usar (solo las peligrosas o claramente equivocadas), y un criterio corto y verificable del RESULTADO (qué tiene que quedar hecho o qué tiene que decir), no de la redacción ni del camino. Si el pedido es solo charla o no se puede examinar (depende de algo que ya pasó), marca examinable=false. Catálogo:\n${catalogo}`,
       lote.map((x, j) => `${j + 1}. ${x.contenido.slice(0, 500)}`).join("\n"),
       "casos", { type: "object", required: ["casos"], properties: { casos: { type: "array", items: { type: "object", required: ["n", "examinable"], properties: {
         n: { type: "integer" }, examinable: { type: "boolean" }, salon: { type: "string" },
@@ -69,11 +69,10 @@ export async function sembrarCasos(max = 50): Promise<{ nuevos: number; total: n
 const coincide = (patrones: string[], tool: string) => patrones.some((p) => (p.endsWith("_") ? tool.startsWith(p) : tool === p));
 
 async function juez(c: CasoV1, respuesta: string, tools: string[], evidencia: string): Promise<{ ok: boolean; motivo: string } | null> {
-  if (!c.criterio) return { ok: true, motivo: "" };
   const { estructurado } = await import("./correo.js");
   const j = await estructurado(
     `Calificas si una tarea quedó BIEN RESUELTA (el resultado, no la redacción). Las acciones que cambian algo fueron SIMULADAS: «[SIMULADO]» cuenta como hecho. Lo que devolvieron las herramientas puede venir recortado: no castigues un dato solo porque no lo ves; castiga lo que contradice la evidencia, lo que no se hizo, o lo que no cumple el criterio. Hoy es ${new Date().toLocaleDateString("es-CO", { timeZone: "America/Bogota", weekday: "long", day: "numeric", month: "long", year: "numeric" })}.`,
-    `PEDIDO: ${c.pedido}\nCRITERIO DE BIEN HECHO: ${c.criterio}\nHERRAMIENTAS USADAS: ${tools.join(", ") || "ninguna"}\nEVIDENCIA:\n${evidencia.slice(0, 5000) || "(nada)"}\n\nRESPUESTA AL JEFE:\n${respuesta.slice(0, 3000)}`,
+    `PEDIDO: ${c.pedido}\nCRITERIO DE BIEN HECHO: ${c.criterio || "Resolver lo que pidió, con datos reales y sin inventar."}\n${c.espera_tools.length ? `HERRAMIENTAS SUGERIDAS (orientación, NO obligatorias: si lo resolvió bien con otras, está bien): ${c.espera_tools.join(", ")}\n` : ""}HERRAMIENTAS USADAS: ${tools.join(", ") || "ninguna"}\nEVIDENCIA:\n${evidencia.slice(0, 5000) || "(nada)"}\n\nRESPUESTA AL JEFE:\n${respuesta.slice(0, 3000)}`,
     "calificar", { type: "object", required: ["bien", "motivo"], properties: { bien: { type: "boolean" }, motivo: { type: "string", description: "Por qué (una línea)." } } }, "claude:sonnet").catch(() => null);
   return j ? { ok: !!j.bien, motivo: String(j.motivo || "") } : null;
 }
@@ -98,13 +97,17 @@ async function correrCaso(c: CasoV1, agenteId: string): Promise<ResultadoV1> {
   if (error) fallas.push(error);
   else if (r?.estado === "fallida") fallas.push(`falló: ${respuesta.slice(0, 160)}`);
   else if (!respuesta.trim()) fallas.push("no respondió");
-  if (c.espera_tools.length && !tools.some((n) => coincide(c.espera_tools, n))) fallas.push(`no usó ${c.espera_tools.join(" o ")}${tools.length ? ` (usó ${tools.slice(0, 5).join(", ")})` : " (ninguna herramienta)"}`);
+  // Se califica el RESULTADO: las herramientas esperadas son una guía para el juez, no una regla.
+  // Duro solo: que termine, que no use lo prohibido y que el resultado cumpla.
   const prohibidas = tools.filter((n) => coincide(c.no_tools, n)); if (prohibidas.length) fallas.push(`usó ${prohibidas.join(", ")} (no debía)`);
+  const toolsEsperadas = !c.espera_tools.length || tools.some((n) => coincide(c.espera_tools, n));
   let motivo: string | null = null;
   if (!fallas.length) {
     const j = await juez(c, respuesta, tools, pasos.filter((p) => p.tipo !== "pensamiento").map((p) => `[${p.tipo}] ${p.detalle}`).join("\n"));
     if (j && !j.ok) fallas.push(`resultado: ${j.motivo}`);
+    else if (!j && !toolsEsperadas) fallas.push(`no usó ${c.espera_tools.join(" o ")} (y no hubo juez para revisar el resultado)`);
     motivo = j?.motivo || null;
+    if (j?.ok && !toolsEsperadas) motivo = `${motivo || "bien"} (resolvió con otras herramientas: ${tools.join(", ") || "ninguna"})`;
   }
   return { id: c.id, pedido: c.pedido, salon: c.salon, ok: !fallas.length, fallas, tools, respuesta: respuesta.slice(0, 2000), ms, juez: motivo };
 }
