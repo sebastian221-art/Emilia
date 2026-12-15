@@ -184,8 +184,10 @@ export const host = (u: string) => { try { return new URL(u).hostname.replace(/^
 // ── SearXNG ──────────────────────────────────────────────────────────────────
 const urlSearx = () => (process.env.SEARXNG_URL ?? "http://127.0.0.1:8888").replace(/\/+$/, "");
 let searxPausaHasta = 0;
+/** v1: sin Docker (SearXNG y Lightpanda apagados); busca con Brave. DOCKER_ACTIVO=true los vuelve a usar. */
+const dockerActivo = () => (process.env.DOCKER_ACTIVO || "false").toLowerCase() === "true";
 async function buscarSearx(q: string, max: number, op: OpcionesBusqueda): Promise<ResultadoBusqueda[] | null> {
-  const base = urlSearx(); if (!base || Date.now() < searxPausaHasta) return null;
+  const base = urlSearx(); if (!dockerActivo() || !base || Date.now() < searxPausaHasta) return null;
   const tr = op.reciente ? { dia: "day", semana: "week", mes: "month", año: "year" }[op.reciente] : "";
   try {
     const r = await fetch(`${base}/search?q=${encodeURIComponent(q.slice(0, 400))}&format=json&language=${encodeURIComponent(op.idioma || "all")}${tr ? `&time_range=${tr}` : ""}`, { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(15_000) });
@@ -294,7 +296,7 @@ function fechaDeHtml(html: string): string | undefined {
 let navegador: any = null, navegadorUsado = 0;
 async function htmlRenderizado(url: string): Promise<{ html: string; url: string; via: "lightpanda" | "chromium" }> {
   const { chromium } = await import("playwright");
-  const cdp = process.env.LIGHTPANDA_URL ?? "http://127.0.0.1:9222";
+  const cdp = dockerActivo() ? (process.env.LIGHTPANDA_URL ?? "http://127.0.0.1:9222") : "";
   if (cdp) {
     let b: any = null;
     try {

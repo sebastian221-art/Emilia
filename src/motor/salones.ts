@@ -94,11 +94,11 @@ export const SALONES: Salon[] = [
   },
   {
     id: "web", nombre: "Web", color: "#60a5fa",
-    descripcion: "Buscar en internet, leer páginas y PDFs, entrar a una página y usarla, datos del día (dólar), repos y papers.",
-    tools: ["web_buscar", "web_leer", "web_verificar", "web_contrastar", "web_estado", "navegador_ir", "navegador_leer", "navegador_ver", "navegador_clic", "navegador_escribir", "navegador_cerrar",
+    descripcion: "Buscar en internet (Brave), leer páginas y PDFs, datos del día (dólar), repos y papers. Para usar una página con clics: el salón pc (computer use).",
+    tools: ["web_buscar", "web_leer", "web_verificar", "web_contrastar", "web_estado",
       "fuente_trm", "fuente_github_buscar", "fuente_github", "fuente_papers", "fuente_paquete", "web_investigar"],
     claves: /busca|investiga|averigua|qu[eé] es |internet|google|noticia|precio|d[oó]lar|trm|p[aá]gina|https?:\/\/|\.com\b|web\b|lee esto|github.*(repo|popular)|paper/i,
-    conexiones: [{ nombre: "SearXNG (buscador local)", url_env: "SEARXNG_URL" }, { nombre: "Brave Search", env: ["BRAVE_SEARCH_API_KEY"] }],
+    conexiones: [{ nombre: "Brave Search", env: ["BRAVE_SEARCH_API_KEY"] }],
   },
 ];
 

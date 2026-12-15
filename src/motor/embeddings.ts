@@ -7,10 +7,14 @@ import path from "node:path";
 
 const MODELO = process.env.EMBEDDINGS_MODELO || "Xenova/multilingual-e5-small";
 let pipe: any = null; let intentado = false;
+/** v1: el modelo local (300-500 MB de RAM, frena a Emilia mientras calcula) va APAGADO. La memoria busca por
+ *  palabras en Postgres (ts_vector) + conexiones. EMBEDDINGS_LOCAL=true lo vuelve a prender. */
+export const embeddingsLocales = () => (process.env.EMBEDDINGS_LOCAL || "false").toLowerCase() === "true";
 
 async function cargar() {
   if (pipe || intentado) return pipe;
   intentado = true;
+  if (!embeddingsLocales()) return null;   // vector liviano de palabras (hashing), sin cargar ningún modelo
   try {
     const nombreMod = "@xenova/transformers"; const t: any = await import(nombreMod);
     t.env.cacheDir = path.resolve(process.env.DATA_DIR || "data", "modelos");

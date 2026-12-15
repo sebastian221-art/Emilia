@@ -327,9 +327,14 @@ async function jelcom(): Promise<Omit<Chequeo, "ms">> {
 }
 async function web(): Promise<Omit<Chequeo, "ms">> {
   const base = { id: "web", mision: "servicios", nombre: "Buscador (SearXNG / Brave)" };
+  const brave = !vacio(process.env.BRAVE_SEARCH_API_KEY);
+  if ((process.env.DOCKER_ACTIVO || "false").toLowerCase() !== "true") {   // v1: sin Docker, todo con Brave
+    if (!brave) return { ...base, nombre: "Buscador (Brave)", estado: "error", detalle: "Falta BRAVE_SEARCH_API_KEY: sin ella no puede buscar en internet.", pasos: ["brave.com/search/api → API key", "Pégala en Ajustes"] };
+    const r = await fetchJ(`https://api.search.brave.com/res/v1/web/search?q=emilia&count=1`, { headers: { "X-Subscription-Token": process.env.BRAVE_SEARCH_API_KEY!, Accept: "application/json" } }, 12).catch(() => ({ status: 0, ok: false, j: {} as any }));
+    return r.ok ? { ...base, nombre: "Buscador (Brave)", estado: "ok", detalle: "Brave responde." } : { ...base, nombre: "Buscador (Brave)", estado: "error", detalle: `Brave respondió ${r.status || "nada"}${r.status === 401 || r.status === 422 ? " (la llave no sirve)" : ""}.`, pasos: ["Revisa la llave de Brave en Ajustes"] };
+  }
   const searx = (process.env.SEARXNG_URL ?? "http://127.0.0.1:8888").replace(/\/+$/, "");
   let sx = false; try { const r = await fetch(`${searx}/healthz`, { signal: AbortSignal.timeout(5000) }); sx = r.ok; } catch { /* apagado */ }
-  const brave = !vacio(process.env.BRAVE_SEARCH_API_KEY);
   if (sx) return { ...base, estado: "ok", detalle: `SearXNG arriba${brave ? " · Brave de respaldo" : ""}.` };
   if (brave) return { ...base, estado: "ok", detalle: "SearXNG apagado; busca con Brave." };
   return { ...base, estado: "error", detalle: "SearXNG apagado y sin llave de Brave.", pasos: ["docker compose -f scripts/soga/docker-compose.yml up -d", "o pon BRAVE_SEARCH_API_KEY en Ajustes"] };
@@ -384,11 +389,13 @@ export const CHEQUEOS: Record<string, () => Promise<Omit<Chequeo, "ms">>> = {
 const NOMBRES: Record<string, string> = { groq: "Llave de Groq", anthropic: "Llave de Claude (Anthropic)", wa_token: "Token y número de WhatsApp (Meta)", wa_plantillas: "Plantillas aprobadas", webhook: "Webhook de punta a punta", google: "Google (calendario de Iris)", railway: "Railway", github: "GitHub", correo: "Correos (Iris)", any: "Any", postgres: "PostgreSQL", docker: "Docker" };
 
 /** Corre todos los chequeos (o los de una misión) en paralelo, con tope de tiempo. */
+/** Cada conexión tiene su propio límite: una que no responde (p. ej. el correo) no frena a las demás. */
+const LIMITE_CHEQUEO = Number(process.env.CHEQUEO_LIMITE_MS || 20_000);
 export async function diagnosticar(op: { mision?: string; ids?: string[] } = {}): Promise<Chequeo[]> {
   const { MISIONES } = await import("./tutorial.js");
   const ids = op.ids || (op.mision ? MISIONES.find((m) => m.id === op.mision)?.chequeos || [] : Object.keys(CHEQUEOS));
   const rs = await Promise.all(ids.map((id) => conTiempo(async () => {
-    const c = await Promise.race([CHEQUEOS[id](), new Promise<never>((_, rj) => setTimeout(() => rj(new Error("tardó más de 40 s")), 40_000))]);
+    const c = await Promise.race([CHEQUEOS[id](), new Promise<never>((_, rj) => setTimeout(() => rj(new Error(`tardó más de ${LIMITE_CHEQUEO / 1000} s`)), LIMITE_CHEQUEO))]);
     return c;
   }).then((c) => (c.id === "?" ? { ...c, id, mision: MISIONES.find((m) => m.chequeos.includes(id))?.id || "?", nombre: NOMBRES[id] || id, detalle: /fetch failed|ENOTFOUND|ETIMEDOUT|ECONNRESET|aborted|timeout/i.test(c.detalle) ? `No pude llegar al servicio (${c.detalle}).` : c.detalle, pasos: /fetch failed|ENOTFOUND|ETIMEDOUT|ECONNRESET|aborted|timeout/i.test(c.detalle) ? ["Revisa que el PC tenga internet (y que ningún antivirus o proxy lo bloquee)", "Vuelve a revisar"] : c.pasos } : c))));
   return rs;

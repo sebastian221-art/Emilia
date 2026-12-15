@@ -69,3 +69,13 @@ El examen viejo de Arca sigue en `npm run examen:arca`.
 - **Cerebro**: carpetas en un lienzo (arrastrables); tocas una y ves/agregas lo que sabe.
 - **Ajustes**: todas las conexiones con su estado y latencia («Probar todo»), llaves (van al `.env`, nunca
   por el chat), sistema (no molestar, reiniciar, apagar) y lo que corre solo.
+
+## Liviana (nada pesado en el PC)
+
+- **Sin modelo de embeddings local**: la memoria busca por palabras en Postgres + conexiones.
+  `EMBEDDINGS_LOCAL=true` vuelve a cargar el modelo (300-500 MB de RAM).
+- **Sin Docker**: busca con Brave (`BRAVE_SEARCH_API_KEY`), lee páginas con una descarga normal; SearXNG y
+  Lightpanda no se usan ni se vigilan. `DOCKER_ACTIVO=true` los vuelve a usar. Para usar una página con clics:
+  salón PC (computer use).
+- «Probar todo» limita cada conexión a 20 s (`CHEQUEO_LIMITE_MS`), así una lenta no frena a las demás.
+- `npm run prender` detecta si la tarea de Windows quedó trabada, la destraba y, si hace falta, arranca el vigía directo.

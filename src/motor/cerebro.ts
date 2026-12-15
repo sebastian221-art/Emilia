@@ -16,7 +16,7 @@
 //  la carpeta, después lo más relevante. Crece sin ponerse lento.
 // ─────────────────────────────────────────────────────────────────────────────
 import { db, query } from "../db/cliente.js";
-import { embed, embedDoc, coseno, versionEmbeddings } from "./embeddings.js";
+import { embed, embedDoc, coseno, versionEmbeddings, embeddingsLocales } from "./embeddings.js";
 import { slugDe } from "./biblioteca.js";
 
 export type Clase = "conocimiento" | "hecho" | "episodio" | "procedimiento" | "persona" | "perfil" | "leccion" | "capacidad" | "resumen";
@@ -189,8 +189,9 @@ async function porPalabras(q: string, esp: string[] | null, clases: string[] | n
 export async function recordar(consulta: string, op: OpcionesRecordar = {}): Promise<Recuerdo[]> {
   const max = op.max || 8, esp = op.espacios?.length && !op.espacios.includes("*") ? op.espacios : null, clases = op.clases?.length ? op.clases : null;
   const privado = op.incluirPrivado ?? (esp ? esp.includes("personal") : false);
-  const vec = await embed(consulta);
-  const [sig, pal] = await Promise.all([porSignificado(vec, esp, clases, privado, 40), porPalabras(consulta, esp, clases, privado, 20)]);
+  // Sin modelo local, los vectores guardados (hechos con el modelo) no se comparan con los de palabras: solo palabras + conexiones.
+  const sig = embeddingsLocales() ? await porSignificado(await embed(consulta), esp, clases, privado, 40) : [];
+  const pal = await porPalabras(consulta, esp, clases, privado, embeddingsLocales() ? 20 : 30);
   // Fusión por rangos (RRF): lo que aparece arriba en ambas listas gana.
   const puntos = new Map<string, { s: number; via: string; sim: number }>();
   sig.forEach((x, i) => { if (x.sim < 0.2) return; puntos.set(x.id, { s: 1 / (40 + i) + x.sim * 0.02, via: "significado", sim: x.sim }); });

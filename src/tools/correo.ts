@@ -88,8 +88,8 @@ export const correoPendientes: DefTool = {
     const dias = (iso: string) => Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 86400_000));
     const partes = [
       porResponder.length ? `📥 *Esperan tu respuesta* (${porResponder.length})\n${porResponder.map((f) => `• ${refCorreo(f.id)} ${f.quien || f.de_correo}: ${f.asunto} — hace ${dias(f.fecha)} día(s)${(f as any).resumen ? `\n  de qué trata: ${String((f as any).resumen).slice(0, 220)}` : "\n  (sin resumen: si necesitas el contenido, léelo con correo_leer; no lo supongas)"}`).join("\n")}` : "📥 No tienes correos pendientes por responder.",
-      esperando.length ? `📤 *Esperas respuesta de* (${esperando.length})\n${esperando.map((f) => `• ${refCorreo(f.id)} ${(f.para || "").split("<")[0].trim() || f.para}: ${f.asunto} — hace ${dias(f.fecha)} día(s)`).join("\n")}` : "",
-      prometido.length ? `🤝 *Lo que prometiste*\n${prometido.flatMap((f) => f.compromisos.map((c) => `• ${c.que}${c.fecha_limite ? ` (para el ${c.fecha_limite})` : ""} — a ${(f.para || "").split("<")[0].trim()}`)).join("\n")}` : "",
+      esperando.length ? `📤 *Esperas respuesta de* (${esperando.length})\n${esperando.map((f) => `• ${refCorreo(f.id)} ${(f.para || "").split("<")[0].trim() || f.para}: ${f.asunto} — hace ${dias(f.fecha)} día(s)`).join("\n")}` : "📤 No hay correos tuyos (últimos 30 días) esperando respuesta de otros.",
+      prometido.length ? `🤝 *Lo que prometiste*\n${prometido.flatMap((f) => f.compromisos.map((c) => `• ${c.que}${c.fecha_limite ? ` (para el ${c.fecha_limite})` : ""} — a ${(f.para || "").split("<")[0].trim()}`)).join("\n")}` : "🤝 No hay compromisos tuyos registrados en correos de los últimos 30 días.",
     ].filter(Boolean);
     return { ok: true, datos: { porResponder, esperando, prometido }, resumen: partes.join("\n\n") };
   },

@@ -378,7 +378,7 @@
   // ═══ Ajustes ═══
   async function cargarAjustes(probar = false) {
     try {
-      const x = await api(`/api/v1/conexiones${probar ? "?probar=1" : ""}`);
+      const x = await api(`/api/v1/conexiones${probar ? "?probar=1" : ""}`, { timeout: probar ? 60000 : 25000 });
       $("#probadoEn").textContent = x.probado_en ? `probado ${hace(x.probado_en)}` : "sin probar todavía";
       const fila = (c) => `<div class="conex"><span class="luz ${c.estado}"></span><div><b>${esc(c.nombre)}</b> <span class="sub">${esc(LUZ_TXT[c.estado] || c.estado)}${c.ms != null ? ` · ${c.ms} ms` : ""}</span><div class="d">${esc(c.detalle || "")}</div>${(c.variables || []).map((v) => `<div class="llave"><span>${v.puesta ? "✓" : "✕"}</span><code>${v.nombre}</code><button class="btn chico" data-cambiar="${v.nombre}">${v.puesta ? "Cambiar" : "Poner"}</button></div>`).join("")}${c.pasos?.length && c.estado !== "ok" ? `<ol class="pasos-a">${c.pasos.map((p) => `<li>${esc(p)}</li>`).join("")}</ol>` : ""}</div><span></span></div>`;
       $("#listaConex").innerHTML = x.salones.map((s) => `<div class="conex-salon" style="--c:${s.color}"><h3>${esc(s.nombre)}</h3>${s.conexiones.map(fila).join("")}</div>`).join("") + (x.otras.length ? `<div class="conex-salon" style="--c:#a99cc6"><h3>Del sistema</h3>${x.otras.map(fila).join("")}</div>` : "");
@@ -392,7 +392,7 @@
       $$("[data-comp]").forEach((i) => i.onchange = () => api(`/api/componentes/${encodeURIComponent(i.dataset.comp)}`, { body: { activo: i.checked } }).then(() => toast(i.checked ? "Prendido" : "Apagado")).catch((e) => toast(e.message)));
     } catch { /* sin componentes */ }
   }
-  $("#bProbar").onclick = async (e) => { e.target.disabled = true; e.target.textContent = "Probando (hasta 40 s)…"; await cargarAjustes(true); e.target.disabled = false; e.target.textContent = "Probar todo"; refrescar(); };
+  $("#bProbar").onclick = async (e) => { e.target.disabled = true; e.target.textContent = "Probando (hasta 30 s)…"; await cargarAjustes(true); e.target.disabled = false; e.target.textContent = "Probar todo"; refrescar(); };
   $$("[data-nm]").forEach((b) => b.onclick = async () => { try { await api("/api/sistema/no-molestar", { body: { horas: Number(b.dataset.nm) } }); toast(Number(b.dataset.nm) ? `No molestar ${b.dataset.nm} h` : "Ya puede escribirte"); refrescarSistema(); } catch (e) { toast(e.message); } });
   $("#bReiniciar").onclick = async () => { if (!confirmar("¿Reiniciar a Emilia?")) return; try { const r = await api("/api/sistema/reiniciar", { body: {} }); toast(r.mensaje); } catch (e) { toast(e.message); } };
   $("#bApagar").onclick = async () => { if (!confirmar("¿Apagar a Emilia?")) return; try { const r = await api("/api/sistema/apagar", { body: {} }); toast(r.mensaje); } catch (e) { toast(e.message); } };

@@ -70,12 +70,17 @@ async function apagar() {
 async function prender() {
   if (await salud()) { console.log(`${C.g}Ya está prendida.${C.r} (npm run estado)`); return; }
   console.log("Prendiendo a Emilia en segundo plano…");
-  if (esWin && tareaExiste()) ps("Start-ScheduledTask -TaskName Emilia");
-  else {
-    // Sin la tarea de Windows: el vigía queda corriendo suelto, sin ventana.
-    const h = spawn(process.execPath, ["--import", "tsx", "src/vigia.ts"], { cwd: process.cwd(), detached: true, stdio: "ignore", windowsHide: true });
-    h.unref();
-  }
+  const suelto = () => { const h = spawn(process.execPath, ["--import", "tsx", "src/vigia.ts"], { cwd: process.cwd(), detached: true, stdio: "ignore", windowsHide: true }); h.unref(); };
+  if (esWin && tareaExiste()) {
+    ps("Start-ScheduledTask -TaskName Emilia");
+    // Windows ignora «iniciar» si cree que la tarea sigue corriendo (quedó trabada tras un apagado a la fuerza):
+    // si a los 25 s no hay vigía, se destraba y se reintenta; si tampoco, se arranca el vigía directo.
+    if (!(await esperar(async () => !!vigia()?.vivo || !!(await salud()), 25))) {
+      console.log(`${C.y}La tarea de Windows no arrancó; la destrabo…${C.r}`);
+      ps("Stop-ScheduledTask -TaskName Emilia"); await dormir(2000); ps("Start-ScheduledTask -TaskName Emilia");
+      if (!(await esperar(async () => !!vigia()?.vivo || !!(await salud()), 20))) { console.log(`${C.y}Sigue sin arrancar: prendo el vigía directo.${C.r}`); suelto(); }
+    }
+  } else suelto();   // sin la tarea de Windows: el vigía queda corriendo suelto, sin ventana
   const ok = await esperar(async () => !!(await salud()), 90);
   console.log(ok ? `${C.g}✔ Prendida.${C.r} Panel: http://127.0.0.1:${PORT}/emilia` : `${C.y}Todavía no responde. Arrancar puede tardar; mira en 1 min con npm run estado (o los logs en la carpeta logs).${C.r}`);
 }

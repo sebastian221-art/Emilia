@@ -278,7 +278,7 @@ const CHEQUEO_DE: Record<string, string> = {
   "API de Jelcom Envíos": "jelcom", "Railway": "railway", "GitHub": "github", "Any": "any", "Claude (Anthropic)": "anthropic", "Claude Code": "claude_code",
   "Groq (solo oído: transcribir)": "groq", "ElevenLabs (voz)": "voz", "Este PC (Windows)": "equipo", "SearXNG (buscador local)": "web", "Brave Search": "web",
 };
-const EXTRA_CHEQUEOS = ["tunel", "webhook", "docker", "copias", "cerebro_llave", "wa_seguridad"];
+const EXTRA_CHEQUEOS = ["tunel", "webhook", "copias", "cerebro_llave", "wa_seguridad"];
 let cacheCon: { t: number; xs: any[] } | null = null;
 let probando: Promise<any[]> | null = null;
 async function probarConexiones(): Promise<any[]> {
