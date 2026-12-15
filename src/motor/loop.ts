@@ -369,9 +369,10 @@ async function bucle(e: Estado, toolsIniciales: ChatCompletionTool[], invocables
       // Largo de WhatsApp: la regla de 1-6 líneas no siempre se respeta. Si se pasa (y no pidió el detalle), una reescritura.
       const lineas = (r.texto || "").split("\n").filter((x) => x.trim()).length;
       if (!r.toolCalls.length && !e.recorteDado && ["whatsapp", "delegacion", "evaluacion"].includes(String(e.canal)) && (lineas > 10 || (r.texto || "").length > 900)
-          && !/\b(detalle|completo|todo|todos|todas|informe|reporte|lista entera|expl[ií]ca(me)?|paso a paso)\b/i.test(pedido)) {
+          && !/\b(detalle|completo|todo|todos|todas|informe|reporte|lista entera|expl[ií]ca(me)?|paso a paso|sabes de m[ií]|qu[eé] tienes guardado)\b/i.test(pedido)) {
         e.recorteDado = true; e.soloTexto = true;
-        e.mensajes.push({ role: "user", content: `Muy largo para WhatsApp (${lineas} líneas). Reescríbelo en MÁXIMO 6 líneas: primero lo que te pidieron, después solo lo accionable. Mismos datos, no agregues nada nuevo. Si dejaste cosas por fuera, termina con una pregunta corta tipo «¿te mando el detalle?». No llames herramientas.` });
+        // Como instrucción de sistema (no como mensaje del jefe): antes respondía a la instrucción («consulté y te conté…») en vez de al jefe.
+        e.mensajes.push({ role: "system", content: `Tu respuesta tiene ${lineas} líneas: muy larga para WhatsApp. Escribe OTRA VEZ la respuesta final para Sebastián, en MÁXIMO 8 líneas: los datos concretos que pidió primero (los mismos que ya diste, no los resumas en «te conté lo que salió»), luego lo accionable. No agregues nada nuevo, no menciones esta instrucción ni qué consultaste. Si dejaste cosas por fuera, termina con «¿te mando el detalle?». No llames herramientas.` });
         await ctx.traza("verificacion", `Respuesta de ${lineas} líneas: se pidió versión corta.`);
         continue;
       }
@@ -385,7 +386,7 @@ async function bucle(e: Estado, toolsIniciales: ChatCompletionTool[], invocables
           // Una sola vez: exigir que la respuesta coincida con lo que realmente hizo.
           e.empujonHonestidad = true;
           e.soloTexto = true; e.escalar = true;   // la corrección es SOLO de texto: nada de volver a ejecutar herramientas
-          e.mensajes.push({ role: "user", content: `Tu respuesta afirma acciones que no coinciden con las herramientas que usaste en esta tarea (${usadas.length ? usadas.join(", ") : "ninguna"}). Reescribila COMO MENSAJE PARA EL JEFE (no como informe técnico, sin hablar de 'herramientas' ni de 'mi último mensaje'): dile en 2-4 líneas qué hiciste de verdad y qué quedó sin hacer, y si falta algo, preguntale si lo haces ahora. NO llames herramientas en esta corrección.` });
+          e.mensajes.push({ role: "system", content: `Tu respuesta afirma acciones que no coinciden con las herramientas que usaste en esta tarea (${usadas.length ? usadas.join(", ") : "ninguna"}). Reescribila COMO MENSAJE PARA EL JEFE (no como informe técnico, sin hablar de 'herramientas' ni de 'mi último mensaje'): dile en 2-4 líneas qué hiciste de verdad y qué quedó sin hacer, y si falta algo, preguntale si lo haces ahora. NO llames herramientas en esta corrección.` });
           await ctx.traza("verificacion", `Respuesta rechazada por no coincidir con las acciones reales (${sinTools ? "afirma sin herramientas" : "dice navegador sin usarlo"}); se le exigió corregir.`);
           continue;
         }
@@ -683,8 +684,10 @@ export async function armarSistema(ag: any, invocables: Map<string, Invocable>, 
   const contexto = await contextoDeAgente(ag.id);
   // Primero lo ESTABLE (identidad, reglas, documentos) y después de la marca lo que cambia
   // en cada pedido: así Claude reutiliza el caché de la parte grande entre tareas.
+  const jefeNum = (process.env.WHATSAPP_NUMERO_JEFE || "").replace(/\D/g, "");
   const estable = [
     partes,
+    jefeNum ? `DATOS FIJOS: el WhatsApp de Sebastián (el jefe) es ${jefeNum}. «Mándame», «escríbeme», «mándame un audio» = a ese número (whatsapp_enviar_texto / voz_hablar); no lo busques en la memoria.` : "",
     contexto ? `=== CONTEXTO / DOCUMENTOS ===\n${contexto}\n=== FIN ===` : "",
   ].filter(Boolean).join("\n\n");
   // v1: las lecciones que aprendió de las correcciones del jefe y vienen al caso para esta orden.

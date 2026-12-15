@@ -89,7 +89,7 @@ async function correrCaso(c: CasoV1, agenteId: string, configAntes: any): Promis
     r = await Promise.race([
       correrTarea(agenteId, c.pedido, { conversacionId: conv.id, origen: "evaluacion", simulado: true, reales: real ? REALES_V1 : [],
         contextoCanal: real ? "Te escribe Sebastián (el jefe) por WhatsApp. (Examen de herramientas: esto se hace DE VERDAD; lo masivo o irreversible igual queda simulado. Trabaja normal.)" : "Te escribe Sebastián (el jefe) por WhatsApp. (Examen: lo que cambia algo queda simulado; trabaja normal.)" }),
-      new Promise((_, rj) => setTimeout(() => rj(new Error("tardó más de 4 minutos")), 240_000)),
+      new Promise((_, rj) => { const min = c.salon === "codigo" ? 10 : 4; setTimeout(() => rj(new Error(`tardó más de ${min} minutos`)), min * 60_000); }),
     ]);
   } catch (e: any) { error = String(e?.message || e); }
   const ms = Date.now() - t;
@@ -129,6 +129,7 @@ export async function correrExamen(op: { ids?: string[]; avance?: (t: string) =>
   const resultados: ResultadoV1[] = [];
   const { configIris } = await import("./avisos.js");
   const configAntes = await configIris().catch(() => null);
+  const inicioExamen = new Date();
   let limpieza: string[] = [];
   try {
     for (const c of casos) {
@@ -141,7 +142,7 @@ export async function correrExamen(op: { ids?: string[]; avance?: (t: string) =>
   } finally {
     progreso = null;
     const { limpiarPrueba } = await import("./examen-catalogo-v1.js");
-    limpieza = await limpiarPrueba(configAntes).catch((e) => [`limpieza: ERROR ${e?.message || e}`]);
+    limpieza = await limpiarPrueba(configAntes, inicioExamen).catch((e) => [`limpieza: ERROR ${e?.message || e}`]);
     op.avance?.(`🧹 Limpieza: ${limpieza.join(" · ")}`);
   }
   const bien = resultados.filter((r) => r.ok).length, nota = Math.round((bien / resultados.length) * 1000) / 10;

@@ -86,9 +86,16 @@ export async function crearWorktree(proyecto: Proyecto, proposito: string): Prom
 
   const origenEnv = await escribirEnvPrueba(proyecto, ruta);
 
-  // Dependencias.
+  // Dependencias. Si el package.json/lock son iguales a los del proyecto y este ya tiene node_modules,
+  // se ENLAZA (junction) en vez de reinstalar: en un disco mecánico npm install tarda > 5 min.
   let instalacion: string | undefined;
-  const cmdInstall = proyecto.cmd_install || (await existe(path.join(ruta, "package.json")) ? "npm install --no-audit --no-fund" : null);
+  if (!proyecto.cmd_install && await existe(path.join(proyecto.ruta, "node_modules")) && await mismasDependencias(proyecto.ruta, ruta)) {
+    try {
+      await fs.symlink(path.join(proyecto.ruta, "node_modules"), path.join(ruta, "node_modules"), process.platform === "win32" ? "junction" : "dir");
+      instalacion = "dependencias enlazadas del proyecto (mismas versiones, sin reinstalar)";
+    } catch (e: any) { instalacion = undefined; }
+  }
+  const cmdInstall = instalacion ? null : proyecto.cmd_install || (await existe(path.join(ruta, "package.json")) ? "npm install --no-audit --no-fund" : null);
   if (cmdInstall) {
     const i = await ejecutarComando(ruta, cmdInstall, 600);
     instalacion = i.codigo === 0 ? `dependencias instaladas (${Math.round(i.duracion_ms / 1000)}s)` : `instalación falló: ${(i.stderr || i.stdout).slice(-500)}`;
@@ -106,7 +113,19 @@ export async function crearWorktree(proyecto: Proyecto, proposito: string): Prom
   return { ruta, rama, instalacion, env: origenEnv };
 }
 
+/** ¿package.json y lockfile iguales en el proyecto y en el worktree? */
+async function mismasDependencias(a: string, b: string): Promise<boolean> {
+  for (const f of ["package.json", "package-lock.json", "yarn.lock", "pnpm-lock.yaml"]) {
+    const x = await fs.readFile(path.join(a, f), "utf-8").catch(() => null), y = await fs.readFile(path.join(b, f), "utf-8").catch(() => null);
+    if (x !== y) return false;
+  }
+  return true;
+}
+
 export async function borrarWorktree(proyecto: Proyecto, ruta: string, rama: string, borrarRama: boolean): Promise<void> {
+  // Primero se quita el ENLACE a node_modules: que borrar el worktree nunca entre al node_modules real del proyecto.
+  const nm = path.join(ruta, "node_modules");
+  try { if ((await fs.lstat(nm)).isSymbolicLink()) await fs.unlink(nm).catch(() => fs.rmdir(nm)); } catch { /* no hay */ }
   await git(proyecto.ruta, `worktree remove --force "${ruta}"`, 120);
   await git(proyecto.ruta, `worktree prune`);
   if (borrarRama) await git(proyecto.ruta, `branch -D "${rama}"`);

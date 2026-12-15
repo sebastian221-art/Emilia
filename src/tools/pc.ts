@@ -154,8 +154,10 @@ export const pcEjecutar: DefTool = {
   },
 };
 
-const APPS: Record<string, { proceso: string[]; abrir: string }> = {
-  calculadora: { proceso: ["CalculatorApp", "Calculator", "calc"], abrir: "calc" }, calc: { proceso: ["CalculatorApp", "Calculator", "calc"], abrir: "calc" },
+// sinDatos: no guarda nada que se pierda al cerrarla → si el cierre suave no funciona (apps de la Tienda como la
+// Calculadora no tienen ventana propia: la dibuja ApplicationFrameHost), se cierra forzado sin preguntar.
+const APPS: Record<string, { proceso: string[]; abrir: string; sinDatos?: boolean }> = {
+  calculadora: { proceso: ["CalculatorApp", "Calculator", "calc"], abrir: "calc", sinDatos: true }, calc: { proceso: ["CalculatorApp", "Calculator", "calc"], abrir: "calc", sinDatos: true },
   "bloc de notas": { proceso: ["Notepad", "notepad"], abrir: "notepad" }, notepad: { proceso: ["Notepad", "notepad"], abrir: "notepad" },
   chrome: { proceso: ["chrome"], abrir: "chrome" }, edge: { proceso: ["msedge"], abrir: "msedge" }, firefox: { proceso: ["firefox"], abrir: "firefox" },
   excel: { proceso: ["EXCEL"], abrir: "excel" }, word: { proceso: ["WINWORD"], abrir: "winword" }, powerpoint: { proceso: ["POWERPNT"], abrir: "powerpnt" },
@@ -187,6 +189,10 @@ export const pcCerrarApp: DefTool = {
     const r = await powershell(`$n=@(${nombres.map((x) => `'${x}'`).join(",")}); $p=Get-Process | Where-Object { $n -contains $_.ProcessName }; if(-not $p){ 'NO_ENCONTRADO'; exit 0 }; $c=0; foreach($x in $p){ if($x.MainWindowHandle -ne 0){ $null=$x.CloseMainWindow(); $c++ } }; Start-Sleep -Milliseconds 1500; $q=Get-Process | Where-Object { $n -contains $_.ProcessName }; if($q){ 'SIGUE:' + ($q | ForEach-Object { $_.ProcessName + ':' + $_.Id }) -join ',' } else { 'CERRADO:' + $c }`, 20);
     const out = r.stdout.trim();
     if (out.startsWith("NO_ENCONTRADO")) return { ok: false, error: `No encontré "${a.programa}" abierto. Mira pc_ventanas para ver los nombres reales.` };
+    if (out.startsWith("SIGUE") && conocido?.sinDatos) {
+      const f = await powershell(`$n=@(${nombres.map((x) => `'${x}'`).join(",")}); Get-Process | Where-Object { $n -contains $_.ProcessName } | Stop-Process -Force; Start-Sleep -Milliseconds 800; if(Get-Process | Where-Object { $n -contains $_.ProcessName }){ 'SIGUE' } else { 'CERRADO' }`, 20);
+      if (f.stdout.trim().startsWith("CERRADO")) return { ok: true, resumen: `${a.programa} cerrado (forzado: no guarda datos).` };
+    }
     if (out.startsWith("SIGUE")) return { ok: false, error: `Le pedí cerrar a "${a.programa}" pero sigue abierto (${out.slice(6)}). Puede tener algo sin guardar. Si quieres forzarlo: pc_ejecutar con "Stop-Process -Name ${nombres[0]} -Force" (pide aprobación).` };
     return { ok: true, resumen: `${a.programa} cerrado.` };
   },

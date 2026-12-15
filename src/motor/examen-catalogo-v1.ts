@@ -91,7 +91,7 @@ export async function prepararCatalogo(): Promise<{ cargados: number; desactivad
 }
 
 /** Deja todo como estaba: borra lo marcado PRUEBA-EMILIA y restaura la configuración de avisos. */
-export async function limpiarPrueba(configAntes: any | null): Promise<string[]> {
+export async function limpiarPrueba(configAntes: any | null, inicio?: Date): Promise<string[]> {
   const hecho: string[] = [];
   const paso = async (nombre: string, f: () => Promise<number | void>) => { try { const n = await f(); hecho.push(`${nombre}${typeof n === "number" ? `: ${n}` : ""}`); } catch (e: any) { hecho.push(`${nombre}: ERROR ${e?.message || e}`); } };
   await paso("agenda cancelada", async () => {
@@ -102,11 +102,33 @@ export async function limpiarPrueba(configAntes: any | null): Promise<string[]> 
     return xs.length;
   });
   await paso("borradores", async () => (await query(`DELETE FROM correo_borradores WHERE (asunto ILIKE $1 OR cuerpo ILIKE $1) AND estado = 'borrador' RETURNING id`, [`%${M}%`])).length);
-  await paso("recuerdos", async () => (await query(`UPDATE bib_nodos SET borrado_en = now() WHERE borrado_en IS NULL AND (titulo ILIKE $1 OR resumen ILIKE $1 OR ficha::text ILIKE $1) RETURNING id`, [`%${M}%`])).length);
+  await paso("recuerdos", async () => {
+    // Lo personal está cifrado: se abre cada recuerdo reciente para ver si lleva la marca.
+    const { abrirResumen } = await import("./cifrado.js");
+    const xs = await query<any>(`SELECT id, titulo, resumen, cifrado, ficha::text AS ficha FROM bib_nodos WHERE borrado_en IS NULL AND actualizado_en > now() - interval '2 days'`);
+    let n = 0;
+    for (const x of xs) {
+      const texto = `${x.titulo} ${x.ficha || ""} ${await abrirResumen(x).catch(() => x.resumen)}`;
+      if (texto.toUpperCase().includes(M)) { await query(`UPDATE bib_nodos SET borrado_en = now() WHERE id = $1`, [x.id]); n++; }
+    }
+    return n;
+  });
   await paso("archivos de prueba", async () => {
     const { resolverRuta } = await import("./pc.js"); const fs = await import("node:fs/promises");
     const dir = await resolverRuta(`documentos/${M}`);
     await fs.rm(dir, { recursive: true, force: true });
+  });
+  if (inicio) await paso("sandboxes cerrados", async () => {
+    // Los que abrió el examen: se cierran y se borra su rama (eran de prueba, nunca se integran).
+    const { sandboxesAbiertos, cerrarSandboxFila, obtenerProyecto } = await import("../dominio/proyectos.js") as any;
+    const { borrarWorktree } = await import("./sandbox.js");
+    const xs = (await sandboxesAbiertos()).filter((x: any) => new Date(x.creado_en) >= inicio);
+    for (const x of xs) {
+      const p = await obtenerProyecto(x.proyecto_nombre);
+      if (p) await borrarWorktree(p, x.ruta, x.rama, true).catch(() => {});
+      await cerrarSandboxFila(x.id);
+    }
+    return xs.length;
   });
   if (configAntes) await paso("avisos restaurados", async () => { const { guardarConfigIris } = await import("./avisos.js"); await guardarConfigIris(configAntes); });
   return hecho;

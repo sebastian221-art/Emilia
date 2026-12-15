@@ -16,12 +16,23 @@ export const esWindows = process.platform === "win32";
 export function exigirPc() { if (!pcHabilitado()) throw new Error("El control del PC está apagado. Pon PC_HABILITADO=true en el .env y reinicia Emilia."); }
 
 /** Ejecuta PowerShell (Windows) o sh (otros) con timeout. */
+/** Convierte el stderr en CLIXML de PowerShell en texto legible (solo los errores). */
+export function limpiarClixml(t: string): string {
+  if (!t || !t.includes("#< CLIXML")) return t;
+  const errores = [...t.matchAll(/<S S="(?:Error|Warning)">([\s\S]*?)<\/S>/g)].map((m) => m[1]);
+  const dec = (x: string) => x.replace(/_x000D_/g, "").replace(/_x000A_/g, "\n").replace(/_x([0-9A-F]{4})_/g, (_, h) => String.fromCharCode(parseInt(h, 16)))
+    .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, "&");
+  return errores.length ? errores.map(dec).join("").replace(/\n{2,}/g, "\n").trim() : "";
+}
+
 export async function powershell(script: string, timeoutSeg = 60, cwd = os.homedir()): Promise<SalidaComando> {
   exigirPc();
   if (esWindows) {
-    const conUtf8 = `[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; $OutputEncoding = [System.Text.Encoding]::UTF8\n${script}`;
+    // Sin barras de progreso: con la salida redirigida PowerShell las manda como «#< CLIXML» y tapan el error real.
+    const conUtf8 = `[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; $OutputEncoding = [System.Text.Encoding]::UTF8; $ProgressPreference = 'SilentlyContinue'\n${script}`;
     const codificado = Buffer.from(conUtf8, "utf16le").toString("base64");
-    return ejecutarComando(cwd, `powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand ${codificado}`, timeoutSeg);
+    const r = await ejecutarComando(cwd, `powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand ${codificado}`, timeoutSeg);
+    return { ...r, stderr: limpiarClixml(r.stderr) };
   }
   return ejecutarComando(cwd, script, timeoutSeg);
 }
@@ -84,7 +95,7 @@ Add-Type -AssemblyName System.Windows.Forms,System.Drawing
 $bounds = ${op.todo ? "[System.Windows.Forms.SystemInformation]::VirtualScreen" : "[System.Windows.Forms.Screen]::PrimaryScreen.Bounds"}
 $src = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
 $g = [System.Drawing.Graphics]::FromImage($src)
-$g.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
+try { $g.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size) } catch { [Console]::Error.WriteLine("CopyFromScreen: " + $_.Exception.Message + " (¿pantalla bloqueada o Emilia corriendo fuera de tu sesión de Windows?)"); exit 3 }
 $g.Dispose()
 $escala = [Math]::Max(1.0, $bounds.Width / ${maxAncho})
 $w = [int]([Math]::Round($bounds.Width / $escala)); $h = [int]([Math]::Round($bounds.Height / $escala))
@@ -102,7 +113,7 @@ $g2.Dispose()
 $dst.Save('${ruta.replace(/'/g, "''")}', [System.Drawing.Imaging.ImageFormat]::Png)
 $src.Dispose(); $dst.Dispose()
 "$w $h $escala $($bounds.X) $($bounds.Y)"`, 40);
-    if (r.codigo !== 0) throw new Error(`No pude capturar la pantalla: ${(r.stderr || r.stdout).slice(-300)}`);
+    if (r.codigo !== 0) throw new Error(`No pude capturar la pantalla: ${(r.stderr || r.stdout || `código ${r.codigo}`).trim().slice(-400)}`);
     const [w, h, esc, ox, oy] = r.stdout.trim().split("\n").pop()!.trim().split(/\s+/).map((v) => Number(String(v).replace(",", ".")));
     return { ruta, contenido: await fs.readFile(ruta), ancho: w, alto: h, escala: esc || 1, origenX: ox || 0, origenY: oy || 0 };
   } else {
@@ -136,9 +147,9 @@ export async function infoSistema() {
   const total = os.totalmem(), libre = os.freemem();
   let discos = "";
   try {
-    const r = esWindows ? await powershell("Get-PSDrive -PSProvider FileSystem | Select-Object Name,@{n='UsadoGB';e={[math]::Round($_.Used/1GB,1)}},@{n='LibreGB';e={[math]::Round($_.Free/1GB,1)}} | Format-Table -HideTableHeaders | Out-String", 15) : await ejecutarComando(os.homedir(), "df -h --output=target,used,avail | tail -n +2", 10);
-    discos = r.stdout.trim();
-  } catch { /* opcional */ }
+    const r = esWindows ? await powershell("[System.IO.DriveInfo]::GetDrives() | Where-Object { $_.IsReady -and $_.DriveType -eq 'Fixed' } | ForEach-Object { '{0} libre {1:N1} GB de {2:N1} GB' -f $_.Name, ($_.AvailableFreeSpace/1GB), ($_.TotalSize/1GB) }", 40) : await ejecutarComando(os.homedir(), "df -h --output=target,used,avail | tail -n +2", 10);
+    discos = r.stdout.trim() || `(no pude leer los discos: ${(r.stderr || (r.timeout ? "tardó demasiado" : "sin salida")).slice(0, 200)})`;
+  } catch (e: any) { discos = `(no pude leer los discos: ${e?.message || e})`; }
   return { host: os.hostname(), so: `${os.type()} ${os.release()}`, usuario: os.userInfo().username, cpu: cpus[0]?.model, nucleos: cpus.length, carga_1m: carga[0], memoria_total_gb: +(total / 1073741824).toFixed(1), memoria_libre_gb: +(libre / 1073741824).toFixed(1), uptime_h: +(os.uptime() / 3600).toFixed(1), discos };
 }
 

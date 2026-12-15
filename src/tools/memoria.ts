@@ -94,8 +94,15 @@ export const memoriaOlvidar: DefTool = {
     if (n) return { ok: true, resumen: `Olvidado: ${n.titulo} (está en la papelera por si acaso).` };
     const xs = await recordar(q, { max: 5, incluirPrivado: await conversacionDelJefe(ctx?.conversacionId), reforzar: false });
     if (!xs.length) return { ok: true, resumen: "No tenía nada parecido." };
-    if (xs.length === 1 || (xs[0].score || 0) > 2 * (xs[1].score || 0)) {
-      [n] = await query<any>(`UPDATE bib_nodos SET borrado_en = now() WHERE id = $1 RETURNING titulo`, [xs[0].id]);
+    // ¿Cuál cubre más palabras del pedido (título + contenido, ya descifrado)? Si uno gana claro, ese es.
+    const sinTilde = (t: string) => String(t || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+    const pals = [...new Set(sinTilde(q).split(/[^a-z0-9ñ]+/).filter((w) => w.length >= 3 && !["que", "del", "los", "las", "con", "por", "para", "olvida", "olvidar", "sobre", "eso", "esto"].includes(w)))];
+    const cubre = (x: any) => { const t = sinTilde(`${x.titulo} ${x.resumen || ""}`); return pals.length ? pals.filter((w) => t.includes(w)).length / pals.length : 0; };
+    const orden = xs.map((x) => ({ x, c: cubre(x) })).sort((a, b) => b.c - a.c);
+    const claro = orden[0].c >= 0.6 && orden[0].c > (orden[1]?.c ?? 0) + 0.2;
+    if (xs.length === 1 || claro || (xs[0].score || 0) > 2 * (xs[1].score || 0)) {
+      const elegido = claro ? orden[0].x : xs[0];
+      [n] = await query<any>(`UPDATE bib_nodos SET borrado_en = now() WHERE id = $1 RETURNING titulo`, [elegido.id]);
       return { ok: true, resumen: `Olvidado: ${n.titulo} (está en la papelera por si acaso).` };
     }
     return { ok: false, error: `Hay varios parecidos; dime cuál (por su ref):\n${xs.map((x) => `• ${x.slug}: ${x.titulo}`).join("\n")}` };

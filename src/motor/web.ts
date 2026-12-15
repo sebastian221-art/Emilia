@@ -24,7 +24,11 @@ export function quitarEtiquetas(h: string): string { return decodificarEntidades
 async function fetchTexto(url: string, timeoutSeg = 20, extraHeaders: Record<string, string> = {}): Promise<{ ok: boolean; status: number; texto: string; tipo: string; urlFinal: string }> {
   const ctrl = new AbortController(); const to = setTimeout(() => ctrl.abort(), timeoutSeg * 1000);
   try {
-    const r = await fetch(url, { headers: { "User-Agent": UA, "Accept-Language": "es-CO,es;q=0.9,en;q=0.7", ...extraHeaders }, redirect: "follow", signal: ctrl.signal });
+    let r: Response;
+    try { r = await fetch(url, { headers: { "User-Agent": UA, "Accept-Language": "es-CO,es;q=0.9,en;q=0.7", ...extraHeaders }, redirect: "follow", signal: ctrl.signal }); }
+    catch (e: any) {   // «fetch failed» no dice nada: se muestra la causa real (DNS, certificado, conexión rechazada…)
+      const c = e?.cause; throw new Error(`${e?.name === "AbortError" ? `tardó más de ${timeoutSeg} s` : "fetch failed"}${c ? `: ${c.code || ""} ${c.message || ""}`.trimEnd() : ""}`);
+    }
     const tipo = r.headers.get("content-type") || "";
     if (/application\/pdf/i.test(tipo) || /\.pdf(\?|$)/i.test(url)) {
       const buf = Buffer.from(await r.arrayBuffer());
@@ -309,7 +313,15 @@ async function htmlRenderizado(url: string): Promise<{ html: string; url: string
     } catch { /* Lightpanda apagado o no pudo con la página → Chromium */ }
     finally { await b?.close().catch(() => {}); }
   }
-  if (!navegador) navegador = await chromium.launch({ headless: true });
+  if (!navegador) {
+    // Sin Docker: Chromium de Playwright; si no está instalado, el Edge que trae Windows (o Chrome).
+    try { navegador = await chromium.launch({ headless: true }); }
+    catch (e) {
+      let otro: any = null;
+      for (const channel of ["msedge", "chrome"]) { try { otro = await chromium.launch({ headless: true, channel }); break; } catch { /* siguiente */ } }
+      if (!otro) throw e; navegador = otro;
+    }
+  }
   navegadorUsado = Date.now();
   const ctx = await navegador.newContext({ userAgent: UA, locale: "es-CO" });
   try {
@@ -339,7 +351,18 @@ export async function leer(url: string, maxChars = 12000, op: { renderizar?: boo
         const recortado = l.texto.length > maxChars;
         p = { titulo: l.titulo || url, url: r.url, texto: recortado ? l.texto.slice(0, maxChars) + "\n\n[... recortado]" : l.texto, enlaces: l.enlaces, caracteres: l.texto.length, recortado, via: r.via, fecha: fechaDeHtml(r.html) };
       }
-    } catch (e) { if (!p) throw errorSimple || e; }
+    } catch (e: any) { if (!p) errorSimple = new Error(`${errorSimple?.message || "lectura simple falló"} · navegador: ${String(e?.message || e).split("\n")[0].slice(0, 200)}`); }
+  }
+  if (!p && process.platform === "win32") {
+    // Último recurso en Windows: la red de Windows (respeta su proxy y certificados), sin navegador.
+    try {
+      const { powershell } = await import("./pc.js");
+      const o = await powershell(`$r = Invoke-WebRequest -UseBasicParsing -Uri '${url.replace(/'/g, "''")}' -TimeoutSec 25 -Headers @{ 'User-Agent' = '${UA.replace(/'/g, "''")}' }; $r.Content`, 40);
+      if (o.codigo === 0 && o.stdout.trim()) {
+        const l = limpiarHtml(o.stdout); const recortado = l.texto.length > maxChars;
+        p = { titulo: l.titulo || url, url, texto: recortado ? l.texto.slice(0, maxChars) + "\n\n[... recortado]" : l.texto, enlaces: l.enlaces, caracteres: l.texto.length, recortado, via: "simple" as any };
+      } else if (!errorSimple) errorSimple = new Error((o.stderr || "").slice(0, 300));
+    } catch { /* sin PC */ }
   }
   if (!p) throw errorSimple || new Error(`No pude leer ${url}`);
   const { html: _h, status: _s, ...limpio } = p as any;

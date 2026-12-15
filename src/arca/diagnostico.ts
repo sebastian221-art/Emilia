@@ -232,6 +232,8 @@ async function webhook(): Promise<Omit<Chequeo, "ms">> {
 // ─── Misión 4: las manos (PC) ───────────────────────────────────────────────
 async function docker(): Promise<Omit<Chequeo, "ms">> {
   const base = { id: "docker", mision: "manos", nombre: "Docker (laboratorio de System)" };
+  // v1 liviana: Docker no se usa (web por APIs). No cuenta como pendiente ni frena misiones.
+  if ((process.env.DOCKER_ACTIVO || "false").toLowerCase() !== "true") return { ...base, estado: "ok", detalle: "No se usa en la v1 (apagado a propósito: DOCKER_ACTIVO=false)." };
   const v = await correr("docker", ["--version"]);
   if (v.tardo) return { ...base, estado: "aviso", detalle: "Docker no respondió a tiempo (el PC estaba ocupado). Vuelve a revisar." };
   if (v.codigo !== 0) return { ...base, estado: "falta", detalle: "No está instalado.", pasos: ["Instala Docker Desktop (Arca puede hacerlo)", "Ábrelo una vez y acepta los términos", "Activa «Start Docker Desktop when you sign in»"], instalable: "docker" };
