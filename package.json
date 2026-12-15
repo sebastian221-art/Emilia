@@ -29,6 +29,7 @@
         "reiniciar": "tsx src/scripts/control.ts reiniciar",
         "examen": "tsx src/scripts/examen-v1.ts",
         "examen:preparar": "tsx src/scripts/examen-v1.ts preparar",
+        "examen:fallidos": "tsx src/scripts/examen-v1.ts fallidos",
         "examen:sembrar": "tsx src/scripts/examen-v1.ts sembrar",
         "examen:arca": "tsx src/scripts/examen.ts",
         "actualizar": "tsx src/scripts/control.ts actualizar",
