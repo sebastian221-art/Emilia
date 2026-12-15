@@ -101,7 +101,10 @@ async function reiniciar() {
 /** npm run actualizar: baja lo nuevo aunque el internet esté inestable (limpia DNS y reintenta), instala
  *  dependencias si cambiaron, actualiza los agentes y reinicia a Emilia. */
 async function actualizar() {
-  const antes = spawnSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).stdout.trim();
+  // Se compara contra lo último que se APLICÓ (no contra HEAD): si hiciste git pull a mano, igual migra y reinicia.
+  const marca = path.resolve(process.env.DATA_DIR || "data", ".ultimo-aplicado");
+  const head = spawnSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).stdout.trim();
+  let antes = head; try { const x = fs.readFileSync(marca, "utf8").trim(); if (/^[0-9a-f]{40}$/.test(x)) antes = x; } catch { /* primera vez */ }
   let ok = false;
   for (let i = 1; i <= 6 && !ok; i++) {
     if (esWin) spawnSync("ipconfig", ["/flushdns"], { stdio: "ignore" });
@@ -113,6 +116,7 @@ async function actualizar() {
   if (!ok) { console.log(`${C.rojo}No pude bajar los cambios: el internet está fallando. Revisa el Wi-Fi y vuelve a correr npm run actualizar.${C.r}`); return; }
   const despues = spawnSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).stdout.trim();
   if (antes === despues) { console.log(`${C.g}Ya estabas al día.${C.r}`); return; }
+  if (antes !== head) console.log(`Hay cambios bajados que no se habían aplicado (${antes.slice(0, 7)} → ${despues.slice(0, 7)}); los aplico.`);
   const cambiados = spawnSync("git", ["diff", "--name-only", antes, despues], { encoding: "utf8" }).stdout;
   const npmBin = esWin ? "npm.cmd" : "npm";
   if (/package(-lock)?\.json/.test(cambiados)) { console.log("Instalando dependencias nuevas…"); spawnSync(npmBin, ["install"], { stdio: "inherit", shell: esWin }); }
@@ -121,6 +125,7 @@ async function actualizar() {
   if (/src\/scripts\/crear-emilia\.ts|src\/motor\/salones\.ts/.test(cambiados)) { console.log("Actualizando Emilia (salones)…"); spawnSync(process.execPath, ["--import", "tsx", "src/scripts/crear-emilia.ts"], { stdio: "inherit" }); }
   console.log("Reiniciando a Emilia…");
   await reiniciar();
+  try { fs.mkdirSync(path.dirname(marca), { recursive: true }); fs.writeFileSync(marca, despues); } catch { /* sin disco */ }
 }
 
 const acciones: Record<string, () => Promise<void>> = { estado, apagar, prender, reiniciar, actualizar };

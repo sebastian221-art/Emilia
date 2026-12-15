@@ -14,6 +14,10 @@ const archivoLog = path.join(LOGS, `examen-v1-${new Date().toISOString().slice(0
   const { iniciarRegistro } = await import("../registro/cargar.js");
   const silencio = console.log; console.log = () => {};
   await iniciarRegistro();
+  // Por si la base aún no tiene las columnas del examen v1 (p. ej. git pull sin npm run migrate).
+  const { query } = await import("../db/cliente.js");
+  await query(`ALTER TABLE examen_casos ADD COLUMN IF NOT EXISTS modo TEXT NOT NULL DEFAULT 'simulado'`);
+  await query(`ALTER TABLE examen_casos ADD COLUMN IF NOT EXISTS orden INT NOT NULL DEFAULT 1000`);
   const E = await import("../motor/examen-v1.js");
   let codigo = 0;
   if (process.argv.includes("preparar")) {
