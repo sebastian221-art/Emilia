@@ -1,5 +1,6 @@
 // ARCHIVO: src/scripts/examen-v1.ts
 // npm run examen              → corre el examen real (tus pedidos de verdad, modelo de verdad, lo que escribe queda simulado)
+// npm run examen:preparar   → carga las tareas v1 (una por herramienta) y desactiva los casos viejos
 // npm run examen -- sembrar   → saca casos nuevos de tus mensajes reales (luego los confirmas en Actividad → Examen)
 // Sale con código 1 si la nota BAJÓ respecto a la mejor anterior: así un cambio que empeora no entra.
 import "dotenv/config";
@@ -15,7 +16,13 @@ const archivoLog = path.join(LOGS, `examen-v1-${new Date().toISOString().slice(0
   await iniciarRegistro();
   const E = await import("../motor/examen-v1.js");
   let codigo = 0;
-  if (process.argv.includes("sembrar")) {
+  if (process.argv.includes("preparar")) {
+    const { prepararCatalogo, CATALOGO_V1 } = await import("../motor/examen-catalogo-v1.js");
+    const r = await prepararCatalogo();
+    console.log = silencio;
+    const porSalon = CATALOGO_V1.reduce((m: Record<string, number>, c) => ((m[c.salon] = (m[c.salon] || 0) + 1), m), {});
+    console.log(`Examen v1 listo: ${r.cargados} tareas (${Object.entries(porSalon).map(([k, n]) => `${k} ${n}`).join(" · ")}). ${r.desactivados} caso(s) viejos desactivados (no borrados).`);
+  } else if (process.argv.includes("sembrar")) {
     const r = await E.sembrarCasos(Number(process.env.EXAMEN_CASOS || 50));
     console.log = silencio;
     console.log(`${r.nuevos} caso(s) nuevo(s) de tus mensajes · ${r.total} en total. Revísalos y confírmalos en el panel: Actividad → Examen.`);

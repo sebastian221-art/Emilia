@@ -30,7 +30,7 @@ export const NUCLEO_V1 = [
   "sistema_ahora", "memoria_recordar", "memoria_guardar", "memoria_sobre_mi",
   "archivo_leer", "archivo_listar", "vision_analizar",
   "whatsapp_enviar_texto", "whatsapp_enviar_documento", "whatsapp_listar_adjuntos",
-  "observar_estado", "presupuesto_estado", "leccion_aprender",
+  "estado_general", "observar_estado", "presupuesto_estado", "leccion_aprender",
 ];
 
 export const SALONES: Salon[] = [

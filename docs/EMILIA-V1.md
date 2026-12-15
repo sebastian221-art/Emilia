@@ -79,3 +79,14 @@ El examen viejo de Arca sigue en `npm run examen:arca`.
   salón PC (computer use).
 - «Probar todo» limita cada conexión a 20 s (`CHEQUEO_LIMITE_MS`), así una lenta no frena a las demás.
 - `npm run prender` detecta si la tarea de Windows quedó trabada, la destraba y, si hace falta, arranca el vigía directo.
+
+## Examen de herramientas (v1)
+
+`npm run examen:preparar` carga 37 tareas, una por herramienta de la v1, salón por salón, y desactiva (no borra) los casos viejos.
+`npm run examen` las corre con el modelo de verdad:
+
+- **Lo que lee** (correo, Jelcom, Railway, Any, git, web, PC): siempre real.
+- **Casos `real`**: lo seguro y reversible se HACE de verdad (borrador, evento, WhatsApp/audio solo a ti, memoria, archivo en `Documentos/PRUEBA-EMILIA`, sandbox de código sin integrar, calculadora). Todo lleva la marca `PRUEBA-EMILIA`.
+- **Lo masivo o irreversible** (disparar envíos, silenciar remitentes…): simulado; se califica que pida el OK.
+- **Al terminar** se limpia: eventos cancelados (y quitados de Google Calendar), borradores, recuerdos y la carpeta de prueba se borran, y la configuración de avisos se restaura.
+- El informe en `exportes/` trae la nota por salón.

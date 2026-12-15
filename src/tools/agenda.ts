@@ -74,11 +74,15 @@ export const irisConfigurar: DefTool = {
       correo_avisar_desde: { type: "integer", minimum: 1, maximum: 5, description: "Importancia mínima (1-5) para avisar un correo al instante. Por defecto 4. «Solo lo urgente» = 5." },
       silenciar_correo: { type: "string", description: "Correo (x@y.com) o dominio (@y.com o y.com) que nunca se avisa." },
       quitar_silenciado: { type: "string", description: "Correo o dominio a volver a avisar." },
-      no_molestar_horas: { type: "number", description: "Horas sin escribirle nada que no sea crítico (0 = quitar). Máx 72." },
+      no_molestar_horas: { type: "number", description: "Horas sin escribirle nada que no sea crítico. 0 = quitar. -1 = HASTA NUEVA ORDEN (cuando dice «hasta que te avise»)." },
     },
   },
   riesgo: "escritura", requiereAprobacion: false, timeoutSeg: 20,
   async ejecutar(a) {
+    const campos = ["silencio_desde", "silencio_hasta", "agregar_persona", "quitar_persona", "resumen_manana", "resumen_noche", "correo_avisar_desde", "silenciar_correo", "quitar_silenciado", "no_molestar_horas"];
+    if (!campos.some((k) => a[k] !== undefined && a[k] !== null && a[k] !== "")) {
+      return { ok: false, error: "No cambiaste nada: llamaste sin ningún ajuste. Opciones: silenciar_correo (un remitente), correo_avisar_desde (umbral), no_molestar_horas, silencio_desde/hasta, resúmenes, personas importantes. No existe un ajuste para «acortar» avisos: los avisos de correo YA llegan en una sola línea. No digas que configuraste algo que no se puede configurar." };
+    }
     const cfg = await configIris();
     const hhmm = (s?: string) => (s && /^\d{1,2}:\d{2}$/.test(s) ? s.padStart(5, "0") : null);
     const cambios: any = {};
@@ -94,7 +98,7 @@ export const irisConfigurar: DefTool = {
     if (a.no_molestar_horas !== undefined && a.no_molestar_horas !== null) { const { fijarNoMolestar } = await import("../motor/avisos.js"); await fijarNoMolestar(Number(a.no_molestar_horas)); }
     const n = Object.keys(cambios).length ? await guardarConfigIris(cambios) : await configIris();
     const g = await cuentaGoogle();
-    return { ok: true, datos: n, resumen: `⚙️ Iris:\n• Silencio: ${n.silencio ? `${n.silencio.desde} a ${n.silencio.hasta} (solo sale lo crítico)` : "no"}\n• Resumen de la mañana: ${n.resumen_manana || "no"} · de la noche: ${n.resumen_noche || "no"}${n.no_molestar_hasta && Date.parse(n.no_molestar_hasta) > Date.now() ? `\n• No molestar hasta las ${new Date(n.no_molestar_hasta).toLocaleTimeString("es-CO", { timeZone: "America/Bogota", hour: "2-digit", minute: "2-digit" })}` : ""}\n• Correos: aviso al instante desde importancia ${n.correo_avisar_desde}/5 · nunca boletines ni publicidad${(n.correo_silenciados || []).length ? `\n• Correos silenciados: ${n.correo_silenciados.join(", ")}` : ""}\n• Personas importantes: ${n.personas_importantes.length ? n.personas_importantes.map((p) => `${p.nombre}${p.correo ? ` <${p.correo}>` : ""}${p.dominio ? ` @${p.dominio}` : ""}`).join(", ") : "ninguna todavía"}\n• Google Calendar: ${g ? `conectado${g.correo ? ` (${g.correo})` : ""}` : googleConfigurado() ? "falta conectar (npm run google:conectar)" : "sin configurar (GOOGLE_CLIENT_ID/SECRET)"}` };
+    return { ok: true, datos: n, resumen: `⚙️ Iris:\n• Silencio: ${n.silencio ? `${n.silencio.desde} a ${n.silencio.hasta} (solo sale lo crítico)` : "no"}\n• Resumen de la mañana: ${n.resumen_manana || "no"} · de la noche: ${n.resumen_noche || "no"}${n.no_molestar_hasta && Date.parse(n.no_molestar_hasta) > Date.now() ? (Date.parse(n.no_molestar_hasta) - Date.now() > 30 * 86_400_000 ? `\n• No molestar: HASTA NUEVA ORDEN (se quita con «ya puedes escribirme»)` : `\n• No molestar hasta las ${new Date(n.no_molestar_hasta).toLocaleTimeString("es-CO", { timeZone: "America/Bogota", hour: "2-digit", minute: "2-digit" })}`) : ""}\n• Correos: aviso al instante desde importancia ${n.correo_avisar_desde}/5 · nunca boletines ni publicidad${(n.correo_silenciados || []).length ? `\n• Correos silenciados: ${n.correo_silenciados.join(", ")}` : ""}\n• Personas importantes: ${n.personas_importantes.length ? n.personas_importantes.map((p) => `${p.nombre}${p.correo ? ` <${p.correo}>` : ""}${p.dominio ? ` @${p.dominio}` : ""}`).join(", ") : "ninguna todavía"}\n• Google Calendar: ${g ? `conectado${g.correo ? ` (${g.correo})` : ""}` : googleConfigurado() ? "falta conectar (npm run google:conectar)" : "sin configurar (GOOGLE_CLIENT_ID/SECRET)"}` };
   },
 };
 

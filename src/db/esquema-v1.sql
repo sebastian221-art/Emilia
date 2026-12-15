@@ -75,3 +75,7 @@ ALTER TABLE ejecuciones ADD COLUMN IF NOT EXISTS salones TEXT[] NOT NULL DEFAULT
 -- El panel filtra por agente + origen + fecha.
 CREATE INDEX IF NOT EXISTS idx_ejecuciones_panel ON ejecuciones(agente_id, origen, inicio DESC);
 CREATE INDEX IF NOT EXISTS idx_pasos_tool ON pasos(ejecucion_id) WHERE tipo = 'tool';
+
+-- Examen v1 por herramientas: 'real' = las herramientas seguras se ejecutan de verdad (marcadas PRUEBA-EMILIA y se limpian después).
+ALTER TABLE examen_casos ADD COLUMN IF NOT EXISTS modo TEXT NOT NULL DEFAULT 'simulado';
+ALTER TABLE examen_casos ADD COLUMN IF NOT EXISTS orden INT NOT NULL DEFAULT 1000;

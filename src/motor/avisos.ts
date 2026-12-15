@@ -53,7 +53,8 @@ export function noMolestar(cfg: ConfigIris, fecha = new Date()): boolean {
 }
 /** «No me molestes» por N horas (0 = quitarlo). Lo usan el atajo de WhatsApp, la tool y la oficina. */
 export async function fijarNoMolestar(horas: number): Promise<string | null> {
-  const hasta = horas > 0 ? new Date(Date.now() + Math.min(horas, 72) * 3_600_000).toISOString() : null;
+  // horas < 0 = hasta nueva orden (10 años); si no, máx. 72 h.
+  const hasta = horas < 0 ? new Date(Date.now() + 3650 * 86_400_000).toISOString() : horas > 0 ? new Date(Date.now() + Math.min(horas, 72) * 3_600_000).toISOString() : null;
   await guardarConfigIris({ no_molestar_hasta: hasta });
   return hasta;
 }

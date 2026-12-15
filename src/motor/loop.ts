@@ -53,6 +53,8 @@ export interface OpcionesTarea {
   origen?: "panel" | "whatsapp" | "flujo" | "api" | "evaluacion";
   /** Modo simulado (evaluaciones): las tools que no son de lectura NO se ejecutan; se devuelve un resultado ficticio. */
   simulado?: boolean;
+  /** Con simulado: herramientas seguras/reversibles que se ejecutan DE VERDAD (examen real de la v1). */
+  reales?: string[];
   /** Texto extra para el system prompt (ej. "hablas con tu jefe por WhatsApp"). */
   contextoCanal?: string;
   /** Modo conversación: cada turno lo lleva el planificador (el cerebro bueno), temperatura más alta, sin empujones de "actuá". */
@@ -119,6 +121,7 @@ interface Estado {
   enfoqueReanudacion?: string;
   flujoLanzado?: boolean;
   simulado?: boolean;
+  reales?: Set<string>;     // examen: estas herramientas SÍ se ejecutan de verdad aunque sea simulado
   modulosActivos?: Set<string>;
   soloTexto?: boolean;
   contaminada?: string | null;
@@ -180,7 +183,7 @@ async function correrTareaInterna(agenteId: string, mensajeUsuario: string, op: 
     temperatura: op.conversacion ? Math.max(0.7, Number(ag.cerebro?.temperatura ?? 0.3)) : Number(ag.cerebro?.temperatura ?? 0.3),
     maxTurnos: Number(ag.cerebro?.turnos) || 20,
     maxToolCalls: Number(ag.gobierno?.max_tool_calls) || 30,
-    mensajes, pendientes: [], turnos: 0, toolCalls: 0, mensajesEnviados: [], simulado: !!op.simulado, modulosActivos,
+    mensajes, pendientes: [], turnos: 0, toolCalls: 0, mensajesEnviados: [], simulado: !!op.simulado, reales: new Set(op.reales || []), modulosActivos,
     contaminada: op.contaminada || null,
   };
   const ctx = crearContexto(agenteId, ej.id, null, conv?.id ?? null);
@@ -546,7 +549,7 @@ async function procesarPendientes(e: Estado, invocables: Map<string, Invocable>,
     }
 
     // ── Modo simulado (evaluaciones): nada que escriba/ejecute se corre de verdad ──
-    if (e.simulado && inv.riesgo !== "lectura") {
+    if (e.simulado && inv.riesgo !== "lectura" && !e.reales?.has(inv.nombre)) {
       e.toolCalls++;
       await ctx.traza("tool", `[SIMULADO] ${inv.nombre}(${JSON.stringify(tc.argumentos).slice(0, 200)})`);
       e.mensajes.push({ role: "tool", tool_call_id: tc.id, content: JSON.stringify({ ok: true, simulado: true, resumen: `(simulación) ${inv.nombre} se habría ejecutado con esos argumentos. Continuá como si hubiera salido bien.` }) });
@@ -583,7 +586,7 @@ async function procesarPendientes(e: Estado, invocables: Map<string, Invocable>,
       resultado = await ejecutarTool(inv.nombre, tc.argumentos, ctx);
     }
 
-    await ctx.traza("tool", `${inv.nombre}(${JSON.stringify(tc.argumentos).slice(0, 200)}) → ${resultado.ok ? "ok" : "ERROR"} ${(resultado.resumen || resultado.error || JSON.stringify(resultado.datos ?? "")).slice(0, e.simulado ? 3000 : 300)}`);
+    await ctx.traza("tool", `${inv.nombre}(${JSON.stringify(tc.argumentos).slice(0, 200)}) → ${resultado.ok ? "ok" : "ERROR"} ${(resultado.resumen || resultado.error || JSON.stringify(resultado.datos ?? "")).slice(0, e.simulado ? 6000 : 300)}`);
     if (!resultado.ok) e.escalar = true;   // un fallo lo decide el planificador
     if (resultado.ok) {
       const textoEnviado = String(tc.argumentos.mensaje ?? tc.argumentos.texto ?? "");

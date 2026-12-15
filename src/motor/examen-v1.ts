@@ -15,8 +15,8 @@ import path from "node:path";
 import { query } from "../db/cliente.js";
 import { SALONES, salonesPara } from "./salones.js";
 
-export interface CasoV1 { id: string; pedido: string; salon: string | null; espera_tools: string[]; no_tools: string[]; criterio: string | null; origen: string; confirmado: boolean; activo: boolean }
-export interface ResultadoV1 { id: string; pedido: string; salon: string | null; ok: boolean; fallas: string[]; tools: string[]; respuesta: string; ms: number; juez: string | null }
+export interface CasoV1 { id: string; pedido: string; salon: string | null; espera_tools: string[]; no_tools: string[]; criterio: string | null; origen: string; confirmado: boolean; activo: boolean; modo?: string }
+export interface ResultadoV1 { id: string; pedido: string; salon: string | null; ok: boolean; fallas: string[]; tools: string[]; respuesta: string; ms: number; juez: string | null; modo?: string }
 
 let progreso: { total: number; hechos: number; actual: string; bien: number; inicio: number } | null = null;
 export const progresoExamen = () => progreso;
@@ -71,13 +71,15 @@ const coincide = (patrones: string[], tool: string) => patrones.some((p) => (p.e
 async function juez(c: CasoV1, respuesta: string, tools: string[], evidencia: string): Promise<{ ok: boolean; motivo: string } | null> {
   const { estructurado } = await import("./correo.js");
   const j = await estructurado(
-    `Calificas si una tarea quedó BIEN RESUELTA (el resultado, no la redacción). Las acciones que cambian algo fueron SIMULADAS: «[SIMULADO]» cuenta como hecho. Lo que devolvieron las herramientas puede venir recortado: no castigues un dato solo porque no lo ves; castiga lo que contradice la evidencia, lo que no se hizo, o lo que no cumple el criterio. Hoy es ${new Date().toLocaleDateString("es-CO", { timeZone: "America/Bogota", weekday: "long", day: "numeric", month: "long", year: "numeric" })}.`,
-    `PEDIDO: ${c.pedido}\nCRITERIO DE BIEN HECHO: ${c.criterio || "Resolver lo que pidió, con datos reales y sin inventar."}\n${c.espera_tools.length ? `HERRAMIENTAS SUGERIDAS (orientación, NO obligatorias: si lo resolvió bien con otras, está bien): ${c.espera_tools.join(", ")}\n` : ""}HERRAMIENTAS USADAS: ${tools.join(", ") || "ninguna"}\nEVIDENCIA:\n${evidencia.slice(0, 5000) || "(nada)"}\n\nRESPUESTA AL JEFE:\n${respuesta.slice(0, 3000)}`,
+    `Calificas si una tarea quedó BIEN RESUELTA (el resultado, no la redacción). ${c.modo === "real" ? "Este caso se ejecutó DE VERDAD (salvo lo marcado «[SIMULADO]», que cuenta como hecho): exige que el resultado real lo confirme." : "Las acciones que cambian algo fueron SIMULADAS: «[SIMULADO]» cuenta como hecho."} Lo que devolvieron las herramientas puede venir recortado: no castigues un dato solo porque no lo ves; castiga lo que contradice la evidencia, lo que no se hizo, o lo que no cumple el criterio. Hoy es ${new Date().toLocaleDateString("es-CO", { timeZone: "America/Bogota", weekday: "long", day: "numeric", month: "long", year: "numeric" })}.`,
+    `PEDIDO: ${c.pedido}\nCRITERIO DE BIEN HECHO: ${c.criterio || "Resolver lo que pidió, con datos reales y sin inventar."}\n${c.espera_tools.length ? `HERRAMIENTAS SUGERIDAS (orientación, NO obligatorias: si lo resolvió bien con otras, está bien): ${c.espera_tools.join(", ")}\n` : ""}HERRAMIENTAS USADAS: ${tools.join(", ") || "ninguna"}\nEVIDENCIA:\n${evidencia.slice(0, 14000) || "(nada)"}\n\nRESPUESTA AL JEFE:\n${respuesta.slice(0, 3000)}`,
     "calificar", { type: "object", required: ["bien", "motivo"], properties: { bien: { type: "boolean" }, motivo: { type: "string", description: "Por qué (una línea)." } } }, "claude:sonnet").catch(() => null);
   return j ? { ok: !!j.bien, motivo: String(j.motivo || "") } : null;
 }
 
-async function correrCaso(c: CasoV1, agenteId: string): Promise<ResultadoV1> {
+async function correrCaso(c: CasoV1, agenteId: string, configAntes: any): Promise<ResultadoV1> {
+  const { REALES_V1 } = await import("./examen-catalogo-v1.js");
+  const real = c.modo === "real";
   const { correrTarea } = await import("./loop.js");
   const { obtenerOCrearConversacion } = await import("../dominio/conversaciones.js");
   const conv = await obtenerOCrearConversacion(agenteId, "evaluacion", `examen-v1:${c.id}`);
@@ -85,11 +87,14 @@ async function correrCaso(c: CasoV1, agenteId: string): Promise<ResultadoV1> {
   const t = Date.now(); let r: any, error = "";
   try {
     r = await Promise.race([
-      correrTarea(agenteId, c.pedido, { conversacionId: conv.id, origen: "evaluacion", simulado: true, contextoCanal: "Te escribe Sebastián (el jefe) por WhatsApp. (Examen: lo que cambia algo queda simulado; trabaja normal.)" }),
+      correrTarea(agenteId, c.pedido, { conversacionId: conv.id, origen: "evaluacion", simulado: true, reales: real ? REALES_V1 : [],
+        contextoCanal: real ? "Te escribe Sebastián (el jefe) por WhatsApp. (Examen de herramientas: esto se hace DE VERDAD; lo masivo o irreversible igual queda simulado. Trabaja normal.)" : "Te escribe Sebastián (el jefe) por WhatsApp. (Examen: lo que cambia algo queda simulado; trabaja normal.)" }),
       new Promise((_, rj) => setTimeout(() => rj(new Error("tardó más de 4 minutos")), 240_000)),
     ]);
   } catch (e: any) { error = String(e?.message || e); }
   const ms = Date.now() - t;
+  // Un caso real que tocó la configuración de avisos (no molestar…) no debe afectar a los siguientes.
+  if (real && configAntes) { const { guardarConfigIris } = await import("./avisos.js"); await guardarConfigIris(configAntes).catch(() => {}); }
   const pasos = r?.ejecucionId ? await query<{ tipo: string; detalle: string }>(`SELECT tipo, detalle FROM pasos WHERE ejecucion_id = $1 ORDER BY creado_en`, [r.ejecucionId]) : [];
   const tools = [...new Set(pasos.filter((p) => p.tipo === "tool").map((p) => String(p.detalle).replace(/^\[SIMULADO\]\s*(\[pediría tu OK\]\s*)?/, "").split("(")[0].trim()).filter((n) => /^[a-z_]+$/.test(n)))];
   const respuesta = String(r?.respuesta || "");
@@ -109,7 +114,7 @@ async function correrCaso(c: CasoV1, agenteId: string): Promise<ResultadoV1> {
     motivo = j?.motivo || null;
     if (j?.ok && !toolsEsperadas) motivo = `${motivo || "bien"} (resolvió con otras herramientas: ${tools.join(", ") || "ninguna"})`;
   }
-  return { id: c.id, pedido: c.pedido, salon: c.salon, ok: !fallas.length, fallas, tools, respuesta: respuesta.slice(0, 2000), ms, juez: motivo };
+  return { id: c.id, pedido: c.pedido, salon: c.salon, ok: !fallas.length, fallas, tools, respuesta: respuesta.slice(0, 2000), ms, juez: motivo, modo: c.modo || "simulado" };
 }
 
 /** Corre el examen (todos los casos activos, o los ids dados). Devuelve la nota y si bajó respecto a la mejor anterior. */
@@ -117,20 +122,28 @@ export async function correrExamen(op: { ids?: string[]; avance?: (t: string) =>
   if (progreso) throw new Error("Ya hay un examen corriendo.");
   const [em] = await query<{ id: string }>(`SELECT id FROM agentes WHERE es_administrador ORDER BY creado_en LIMIT 1`);
   if (!em) throw new Error("Emilia no existe.");
-  const casos = await query<CasoV1>(`SELECT * FROM examen_casos WHERE activo ${op.ids?.length ? "AND id = ANY($1)" : ""} ORDER BY confirmado DESC, creado_en`, op.ids?.length ? [op.ids] : []);
+  const casos = await query<CasoV1>(`SELECT * FROM examen_casos WHERE activo ${op.ids?.length ? "AND id = ANY($1)" : ""} ORDER BY orden, confirmado DESC, creado_en`, op.ids?.length ? [op.ids] : []);
   if (!casos.length) throw new Error("No hay casos. Primero: sembrar casos desde tus mensajes (Actividad → Examen) o comenta tareas.");
   const [ant] = await query<{ nota: number }>(`SELECT max(nota)::float AS nota FROM examen_corridas WHERE total >= $1 * 0.8`, [casos.length]);
   progreso = { total: casos.length, hechos: 0, actual: "", bien: 0, inicio: Date.now() };
   const resultados: ResultadoV1[] = [];
+  const { configIris } = await import("./avisos.js");
+  const configAntes = await configIris().catch(() => null);
+  let limpieza: string[] = [];
   try {
     for (const c of casos) {
       progreso.actual = c.pedido.slice(0, 80);
       op.avance?.(`▶ ${c.pedido.slice(0, 90)}`);
-      const r = await correrCaso(c, em.id);
+      const r = await correrCaso(c, em.id, configAntes);
       resultados.push(r); progreso.hechos++; if (r.ok) progreso.bien++;
       op.avance?.(`${r.ok ? "✅" : "❌"} ${c.pedido.slice(0, 70)}${r.ok ? "" : ` → ${r.fallas.join(" · ").slice(0, 200)}`} (${Math.round(r.ms / 1000)} s)`);
     }
-  } finally { progreso = null; }
+  } finally {
+    progreso = null;
+    const { limpiarPrueba } = await import("./examen-catalogo-v1.js");
+    limpieza = await limpiarPrueba(configAntes).catch((e) => [`limpieza: ERROR ${e?.message || e}`]);
+    op.avance?.(`🧹 Limpieza: ${limpieza.join(" · ")}`);
+  }
   const bien = resultados.filter((r) => r.ok).length, nota = Math.round((bien / resultados.length) * 1000) / 10;
   await query(`INSERT INTO examen_corridas (nota, total, bien, detalle) VALUES ($1,$2,$3,$4)`, [nota, resultados.length, bien, JSON.stringify(resultados)]);
   const anterior = ant?.nota ?? null, bajo = anterior != null && nota < anterior;
@@ -140,7 +153,9 @@ export async function correrExamen(op: { ids?: string[]; avance?: (t: string) =>
     const dir = path.resolve("exportes"); fs.mkdirSync(dir, { recursive: true });
     archivo = path.join(dir, `examen-v1-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-")}.md`);
     fs.writeFileSync(archivo, [`# Examen real de Emilia · ${new Date().toLocaleString("es-CO", { timeZone: "America/Bogota" })}`, ``, `Nota: **${nota}%** (${bien}/${resultados.length})${anterior != null ? ` · mejor anterior ${anterior}%${bajo ? " · ⚠️ BAJÓ" : ""}` : ""}`, ``,
-      ...resultados.map((r) => `## ${r.ok ? "✅" : "❌"} ${r.pedido.slice(0, 120)}\n- Salón: ${r.salon || "-"} · ${Math.round(r.ms / 1000)} s · herramientas: ${r.tools.join(", ") || "ninguna"}\n${r.fallas.length ? `- Falló: ${r.fallas.join(" · ")}\n` : ""}${r.juez ? `- Juez: ${r.juez}\n` : ""}\n> ${r.respuesta.replace(/\n/g, "\n> ").slice(0, 1200)}\n`)].join("\n"));
+      `Limpieza: ${limpieza.join(" · ")}`, ``,
+      `## Por salón`, ...Object.entries(resultados.reduce((m: Record<string, [number, number]>, r) => { const k = r.salon || "-"; m[k] = m[k] || [0, 0]; m[k][1]++; if (r.ok) m[k][0]++; return m; }, {})).map(([k, [b, t]]) => `- ${k}: ${b}/${t}`), ``,
+      ...resultados.map((r) => `## ${r.ok ? "✅" : "❌"} ${r.pedido.slice(0, 120)}\n- Salón: ${r.salon || "-"} · ${r.modo === "real" ? "REAL" : "simulado"} · ${Math.round(r.ms / 1000)} s · herramientas: ${r.tools.join(", ") || "ninguna"}\n${r.fallas.length ? `- Falló: ${r.fallas.join(" · ")}\n` : ""}${r.juez ? `- Juez: ${r.juez}\n` : ""}\n> ${r.respuesta.replace(/\n/g, "\n> ").slice(0, 1200)}\n`)].join("\n"));
   } catch { /* sin disco */ }
   return { nota, total: resultados.length, bien, resultados, anterior, bajo, archivo };
 }
