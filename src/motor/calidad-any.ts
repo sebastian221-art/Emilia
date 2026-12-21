@@ -55,6 +55,23 @@ export async function apiAny<T = any>(ruta: string, init: RequestInit = {}): Pro
   throw new Error("Any rechazó el token.");
 }
 
+/** Igual que apiAny pero devuelve la respuesta cruda (para bajar Excel o mandar un archivo). */
+export async function apiAnyCrudo(ruta: string, init: RequestInit = {}, timeoutMs = 60_000): Promise<Response> {
+  const c = cfg();
+  if (!anyConfigurado()) throw new Error("Any no está configurado (ANY_URL, ANY_USUARIO, ANY_CLAVE).");
+  for (let intento = 0; intento < 2; intento++) {
+    const t = token || await login();
+    const r = await fetch(`${c.url}${ruta}`, { ...init, headers: { ...(init.headers || {}), authorization: `Bearer ${t}` }, signal: AbortSignal.timeout(timeoutMs) });
+    if (r.status === 401 && intento === 0) { token = null; continue; }
+    if (!r.ok) throw new Error(`Any ${ruta} respondió ${r.status}: ${(await r.text()).slice(0, 200)}`);
+    return r;
+  }
+  throw new Error("Any rechazó el token.");
+}
+export const urlAny = () => cfg().url;
+/** Permite reintentar el login ya (cuando el jefe acaba de arreglar la URL o la clave). */
+export function reiniciarLoginAny() { token = null; bloqueadoHasta = 0; }
+
 // ── Privacidad ────────────────────────────────────────────────────────────────
 export const enmascararTel = (t: string | null | undefined) => { const d = String(t || "").replace(/\D/g, ""); return d ? `•••${d.slice(-4)}` : "?"; };
 /** Quita teléfonos, correos y documentos que el cliente haya escrito. */

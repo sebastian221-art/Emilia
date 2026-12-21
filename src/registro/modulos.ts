@@ -47,6 +47,7 @@ export const MODULOS: ModuloCapacidades[] = [
   { ruta: "tools/reinicio.ts",       exporta: "toolsReinicio",      tipo: "tools" },
   { ruta: "tools/actividad-exportar.ts", exporta: "toolsActividadExportar", tipo: "tools" },
   { ruta: "tools/pc-cambios.ts",     exporta: "toolsPcCambios",     tipo: "tools" },
+  { ruta: "tools/any-ops.ts",        exporta: "toolsAnyOps",        tipo: "tools" },
   { ruta: "tools/agentes.ts",      exporta: "toolsAgentes",      tipo: "tools" },
   { ruta: "tools/observar.ts",     exporta: "toolsObservar",     tipo: "tools" },
   { ruta: "tools/conocimiento.ts", exporta: "toolsConocimiento", tipo: "tools" },

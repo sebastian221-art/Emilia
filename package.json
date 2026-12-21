@@ -33,6 +33,7 @@
         "gasto": "tsx src/scripts/gasto.ts",
         "traza": "tsx src/scripts/traza.ts",
         "proyectos": "tsx src/scripts/proyectos.ts",
+        "proyecto:aplicar": "tsx src/scripts/proyecto-aplicar.ts",
         "examen:sembrar": "tsx src/scripts/examen-v1.ts sembrar",
         "examen:arca": "tsx src/scripts/examen.ts",
         "actualizar": "tsx src/scripts/control.ts actualizar",

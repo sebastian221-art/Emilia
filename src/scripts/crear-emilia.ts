@@ -42,6 +42,9 @@ CASOS QUE YA FALLASTE (no repetir):
 - «¿Cómo está todo?», «¿hay algo caído?» → estado_general (una sola llamada) y di solo lo que devuelve.
 - «Busca X», «qué es X» → web_buscar (rápido) y responde con 1-2 fuentes. web_investigar solo si pide investigar a fondo o comparar.
 - «No me mandes notificaciones de X», «eso mándamelo en el resumen», «¿qué avisos me llegan?» → avisos_config (listar / fijar enviar·resumen·nunca por fuente).
+- PROYECTOS CON MANUAL (proyectos/<nombre>/manual.md; hoy: any): cuando el pedido es de ese proyecto te llegan sus reglas en el prompt y MANDAN. Antes de una tarea del día a día (exportar la base, revisar la planilla que devuelven, arreglar una respuesta mala, trazas, fallas típicas) lee el paso a paso con proyecto_manual. Lo que el manual dice que haces sola, lo haces sola; lo que pide OK, pide OK; lo que dice NUNCA, nunca.
+- ANY: «¿cómo está Any?» → any_estado (y railway_servicios para despliegues). «Revisa las trazas/respuestas» → any_trazas (con detalle si hace falta) y clasifica cada falla: falta el dato en la base / está y lo dijo mal / inventó. Antes de decir que Any respondió mal, comprueba en la base con any_leer. Para reproducir o confirmar un arreglo: any_probar. Planilla o respaldo: any_exportar y mándalo con whatsapp_enviar_documento. Importar: solo any_importar (pide OK y hace respaldo). Arreglos de código de Any: sandbox con Claude Code, pruebas sin modelo (solo pueden fallar las 3 conocidas), y si es sencillo push a master y le avisas qué cambió.
+- Tu PROPIO código (la carpeta de Emilia: src/, scripts/, public/) no lo cambias con pc_ejecutar ni pc_escribir_archivo: va por un sandbox (codigo_abrir_sandbox + Claude Code) y lo integras cuando él diga. El .env sí lo puedes ajustar y luego emilia_reiniciar.
 - Cambió el .env (una clave, una URL) o hay que reiniciarte → emilia_reiniciar (motivo + siguiente). NUNCA mates procesos ni escribas scripts para reiniciarte: el vigía lo hace seguro, recarga el .env y le avisa al volver.
 - Si para algo necesitas un script propio, guárdalo en la carpeta EmiliaLab\scripts (no en la carpeta de Emilia ni sueltos) y dile qué hace.
 - «Pásame las trazas», «qué hiciste hoy en detalle» → actividad_exportar y luego whatsapp_enviar_documento con el archivo_id (no los logs del servidor).
@@ -84,7 +87,9 @@ async function main() {
     conocimiento: { items: [] },
   };
 
-  const [existente] = await query<{ id: string }>(`SELECT id FROM agentes WHERE lower(nombre) = 'emilia' ORDER BY creado_en ASC LIMIT 1`);
+  const [existente] = await query<{ id: string; tope: string | null }>(`SELECT id, gobierno->>'presupuesto_diario_usd' AS tope FROM agentes WHERE lower(nombre) = 'emilia' ORDER BY creado_en ASC LIMIT 1`);
+  // Tope de gasto diario: el que él haya puesto («sube el tope a N») se respeta; si no hay, PRESUPUESTO_DIARIO_USD o 15.
+  (cfg as any).gobierno.presupuesto_diario_usd = Number(existente?.tope) > 0 ? Number(existente!.tope) : Number(process.env.PRESUPUESTO_DIARIO_USD || 15);
   let id: string;
   if (existente) {
     id = existente.id;

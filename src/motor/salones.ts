@@ -70,14 +70,15 @@ export const SALONES: Salon[] = [
   {
     id: "any", nombre: "Any · centro comercial", color: "#f472b6",
     descripcion: "Any, la asistente del centro comercial: calidad de sus respuestas a clientes, informes, conocimiento y fallas para revisar. Si una falla es de código, la arreglas tú con el salón codigo (Claude Code en un sandbox).",
-    tools: ["any_calidad", "any_informe", "any_revisar_ahora", "any_ver", "any_marcar", "any_agregar_conocimiento"],
-    claves: /\bany\b|centro comercial|clientes de any/i,
+    tools: ["any_estado", "any_trazas", "any_leer", "any_calidad", "any_informe", "any_revisar_ahora", "any_ver", "any_marcar", "any_agregar_conocimiento",
+      "any_probar", "any_exportar", "any_importar", "proyecto_manual", "proyecto_revision", "railway_servicios", "railway_logs", "railway_reiniciar", "railway_rollback", "whatsapp_enviar_documento"],
+    claves: /\bany\b|centro comercial|el puente|chat_?bot_?cc|clientes de any|planilla de verificaci[oó]n|cinelandia|cartelera/i,
     conexiones: [{ nombre: "Any", env: ["ANY_URL"], url_env: "ANY_URL" }],
   },
   {
     id: "codigo", nombre: "Código e IA", color: "#34d399",
     descripcion: "Tus proyectos de código: leer, buscar, ver git; Claude Code trabaja en un sandbox y te trae el resultado; correr, revisar logs y salud. No publica sola.",
-    tools: ["codigo_listar_proyectos", "proyecto_revision", "codigo_registrar_proyecto", "codigo_abrir_sandbox", "codigo_listar_sandboxes", "codigo_cerrar_sandbox", "codigo_ejecutar_claude",
+    tools: ["codigo_listar_proyectos", "proyecto_revision", "proyecto_manual", "codigo_registrar_proyecto", "codigo_abrir_sandbox", "codigo_listar_sandboxes", "codigo_cerrar_sandbox", "codigo_ejecutar_claude",
       "codigo_estado_sesion", "codigo_cancelar_sesion", "codigo_listar_sesiones", "codigo_ejecutar_comando", "codigo_verificar", "codigo_diff", "codigo_leer_archivo",
       "codigo_buscar", "codigo_actualizar_sandbox", "codigo_git_estado", "codigo_commit", "codigo_push", "codigo_integrar", "codigo_escribir_archivo",
       "github_push", "github_abrir_pr", "runtime_iniciar", "runtime_detener", "runtime_reiniciar", "runtime_estado", "runtime_logs", "runtime_salud", "entregar_cambios"],

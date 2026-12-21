@@ -82,7 +82,7 @@ function cerebros(ag: any): { planificador: string; ejecutor: string } {
 function proveedorDe(modelo: string) { return /^(claude|anthropic):/i.test(modelo) ? "anthropic" : "groq"; }
 
 /** Lo que SIEMPRE pide OK, aunque el jefe lo haya ordenado: masivo o sin vuelta atrás. */
-export const SIEMPRE_OK = new Set(["jelcom_disparar_envio", "jelcom_reanudar_envio", "jelcom_eliminar_envio", "mensaje_enviar_lista", "codigo_eliminar_proyecto", "mcp_agregar", "mcp_quitar", "github_crear_repo", "railway_rollback"]);
+export const SIEMPRE_OK = new Set(["any_importar", "jelcom_disparar_envio", "jelcom_reanudar_envio", "jelcom_eliminar_envio", "mensaje_enviar_lista", "codigo_eliminar_proyecto", "mcp_agregar", "mcp_quitar", "github_crear_repo", "railway_rollback"]);
 
 /** ¿El texto está en español? (el ejecutor a veces piensa o escribe en inglés). */
 export function pareceEspanol(t: string): boolean {
@@ -527,9 +527,15 @@ async function procesarPendientes(e: Estado, invocables: Map<string, Invocable>,
     // Si solo PREGUNTÓ (sin pedir que hagas algo), nada que cambie cosas se hace sin su OK: se propone primero.
     // (Antes, a «¿por qué Edge tiene tantos procesos?» cerró Logitech G Hub y cambió el arranque de WhatsApp.)
     const soloPregunta = e.ordenDirecta && esSoloPregunta(String([...e.mensajes].reverse().find((m: any) => m.role === "user" && typeof m.content === "string")?.content || ""));
-    if (!pideOk && soloPregunta && tc.decision !== "aprobada" && !e.simulado && ["escritura", "ejecucion", "sistema"].includes(String(inv.riesgo)) && CAMBIA_COSAS.test(inv.nombre)) {
+    if (!pideOk && soloPregunta && tc.decision !== "aprobada" && !e.simulado && ["escritura", "ejecucion", "sistema"].includes(String(inv.riesgo)) && CAMBIA_COSAS.test(inv.nombre)
+        && !(inv.nombre === "pc_ejecutar" && !cambiaElPc("pc_ejecutar", tc.argumentos || {}))) {   // un comando de solo consulta no cambia nada
       pideOk = true;
       await ctx.traza("verificacion", `${inv.nombre}: él solo preguntó; se le pide OK antes de cambiar algo.`);
+    }
+    // Su propio código no se toca «a mano» (pc_escribir_archivo / comandos que escriben en la carpeta de Emilia): va por sandbox o con OK.
+    if (!pideOk && tc.decision !== "aprobada" && !e.simulado && tocaCodigoPropio(inv.nombre, tc.argumentos || {})) {
+      pideOk = true;
+      await ctx.traza("verificacion", `${inv.nombre}: cambia el código de Emilia directamente; se pide OK (lo normal es un sandbox).`);
     }
     const defTool = registro.tool(inv.nombre);
     if (pideOk && defTool?.necesitaAprobacion) pideOk = await defTool.necesitaAprobacion(tc.argumentos || {}).catch(() => true);
@@ -710,6 +716,15 @@ function cambiaElPc(nombre: string, args: any): boolean {
   return /\b(set-|remove-|stop-|start-process|new-item|rename-|move-|copy-|reg\s+(add|delete)|rm\b|del\b|rmdir|taskkill|sc\s+(config|stop)|schtasks|winget|choco|install|uninstall|disable-|enable-|>\s*\S)/i.test(String(args?.comando || ""));
 }
 
+/** ¿Escribe dentro del código de Emilia (src/, scripts/, public/, package.json)? El .env no cuenta (es configuración). */
+function tocaCodigoPropio(nombre: string, args: any): boolean {
+  const raiz = process.cwd().replace(/\\/g, "/").toLowerCase();
+  const enCodigo = (r: string) => { const x = r.replace(/\\/g, "/").toLowerCase(); return x.includes(raiz) && /\/(src|scripts|public|pruebas)\/|package(-lock)?\.json/.test(x); };
+  if (nombre === "pc_escribir_archivo") return enCodigo(String(args?.ruta || ""));
+  if (nombre === "pc_ejecutar") { const c = String(args?.comando || ""); return enCodigo(c) && /(set-content|out-file|add-content|-replace|copy-item|move-item|remove-item|>\s*\S)/i.test(c); }
+  return false;
+}
+
 /** Leer TUS archivos (los de tus proyectos registrados o tus carpetas de proyectos) no es «contenido de afuera». La TRM tampoco. */
 async function esContenidoPropio(nombre: string, args: any): Promise<boolean> {
   if (nombre === "fuente_trm") return true;
@@ -798,7 +813,10 @@ export async function armarSistema(ag: any, invocables: Map<string, Invocable>, 
   ].filter(Boolean).join("\n\n");
   // v1: las lecciones que aprendió de las correcciones del jefe y vienen al caso para esta orden.
   const lecciones = mensajeUsuario ? await import("./lecciones.js").then((l) => l.bloqueLecciones(mensajeUsuario)).catch(() => "") : "";
+  // Manual del proyecto del que se habla (si el pedido no lo nombra, el último que se nombró en esta conversación, por 30 min).
+  const manual = mensajeUsuario ? await import("./manuales.js").then((m) => m.bloqueManualConversacion(mensajeUsuario, conv?.id)).catch(() => "") : "";
   const dinamico = [
+    manual,
     accionesRecientes,
     cerebro,
     lecciones,

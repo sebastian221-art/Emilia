@@ -1,0 +1,17 @@
+{
+  "nombre": "any",
+  "alias": ["any", "chat_bot_cc", "chatbot del centro comercial", "centro comercial", "el puente", "mall"],
+  "titulo": "Any — asistente de WhatsApp del Centro Comercial El Puente",
+  "ruta_pc": "C:\\Users\\Sebas\\Jelcom_proyects\\Centro_comercial_chat\\chat_bot_cc",
+  "rama": "master",
+  "repo": "sebastian221-art/chat_bot_cc",
+  "cmd_test": "cd backend && python -m any.evals.pruebas",
+  "fallas_conocidas": ["test_busqueda_conocimiento", "test_domicilio_completo_con_confirmacion", "test_nombre_parecido"],
+  "railway": { "proyecto": "mindful-generosity", "servicios": ["chat_bot_cc", "extraordinary-elegance"] },
+  "salud": [
+    { "nombre": "Any · backend", "url": "https://chatbotcc-production.up.railway.app/health", "esperado": "healthy", "critico": true, "latencia_max_ms": 25000 },
+    { "nombre": "Any · panel", "url": "https://extraordinary-elegance-production.up.railway.app/", "critico": false }
+  ],
+  "cada_min": 5,
+  "notas": "Cliente de JELCOM. Manual en proyectos/any/manual.md (proyecto_manual). Avisos solo a Sebastián."
+}

@@ -106,3 +106,11 @@ El examen viejo de Arca sigue en `npm run examen:arca`.
 - **OK**: texto con *Quiero / Para / Riesgo*; si ya aprobaste la misma herramienta en la conversación en los últimos 30 min no se vuelve a preguntar (salvo lo masivo/irreversible); si solo preguntas, nada que cambie cosas se hace sin OK; leer archivos de tus proyectos no cuenta como contenido externo.
 - **Costo**: consultas simples con `MODELO_SIMPLE` (Haiku; `off` lo apaga) que suben solas a Sonnet si se complican; resultados viejos de herramientas se compactan dentro de la tarea; aviso si una tarea pasa `COSTO_AVISO_TAREA` (0.5 USD); ventana de conversación 12 (`MEMORIA_VENTANA`) con resumen más rico; `npm run gasto` muestra el % de caché.
 - **Nuevas herramientas**: `actividad_exportar` (trazas en archivo), `pc_cambios` (qué cambió en tu PC), bitácora del día en el resumen de las 18:30.
+
+## Proyectos con manual (21-dic) — primero Any
+
+- `proyectos/<nombre>/manual.md` + `proyecto.json`. Emilia mete en el prompt las reglas del manual (secciones 4–7, «Reglas que nunca se rompen», «Decisiones de Sebastián») cuando se habla del proyecto (y en los mensajes siguientes de esa conversación, 30 min); el resto lo lee con `proyecto_manual`.
+- `npm run proyecto:aplicar -- any`: registra el proyecto (renombra `any_chat_bot_cc` → `any`), vigila `/health` del backend (urgente) y el panel, y los despliegues de `chat_bot_cc` y `extraordinary-elegance` en Railway.
+- Herramientas de Any: `any_estado`, `any_trazas`, `any_leer` (solo lectura del panel; exámenes prohibidos), `any_exportar` (planilla / respaldo), `any_probar` (pregunta de prueba), `any_importar` (siempre con OK y respaldo antes, solo planillas SOLO CAMBIOS).
+- Tope diario de IA: 15 USD por defecto (`PRESUPUESTO_DIARIO_USD`), sin pisar el que él ponga.
+- Emilia no cambia su propio código con comandos: va por sandbox (o pide OK). La voz de ElevenLabs se ajusta con `ELEVENLABS_ESTABILIDAD`, `ELEVENLABS_ESTILO`, `ELEVENLABS_VELOCIDAD`, `ELEVENLABS_PARECIDO`.

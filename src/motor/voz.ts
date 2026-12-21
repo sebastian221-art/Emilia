@@ -92,7 +92,10 @@ async function elevenlabs(texto: string): Promise<Audio> {
   const resp = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${voz}?output_format=mp3_44100_128`, {
     method: "POST",
     headers: { "xi-api-key": key, "Content-Type": "application/json", Accept: "audio/mpeg" },
-    body: JSON.stringify({ text: texto, model_id: process.env.ELEVENLABS_MODELO || "eleven_multilingual_v2", voice_settings: { stability: 0.5, similarity_boost: 0.8 } }),
+    // Tono (ajustable en el .env): más estable y sin «estilo» = más pausada y madura.
+    body: JSON.stringify({ text: texto, model_id: process.env.ELEVENLABS_MODELO || "eleven_multilingual_v2", voice_settings: {
+      stability: Number(process.env.ELEVENLABS_ESTABILIDAD ?? 0.8), similarity_boost: Number(process.env.ELEVENLABS_PARECIDO ?? 0.8),
+      style: Number(process.env.ELEVENLABS_ESTILO ?? 0), speed: Number(process.env.ELEVENLABS_VELOCIDAD ?? 0.9), use_speaker_boost: true } }),
     signal: AbortSignal.timeout(60000),
   });
   if (!resp.ok) throw new Error(`ElevenLabs HTTP ${resp.status}: ${(await resp.text()).slice(0, 200)}`);
