@@ -16,6 +16,7 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import os from "node:os";
+import fsSync from "node:fs";
 import crypto from "node:crypto";
 
 export const LAB_DIR = path.resolve(process.env.LAB_DIR || path.join(os.homedir(), "EmiliaLab"));
@@ -26,7 +27,19 @@ const REPO_EMILIA = process.cwd();
 
 /** Token que solo conocen Emilia y los procesos que ella lanza (hook y MCP). Cambia en cada arranque. */
 export function tokenInterno(): string {
-  if (!process.env.EMILIA_TOKEN_INTERNO) process.env.EMILIA_TOKEN_INTERNO = crypto.randomBytes(24).toString("hex");
+  // Compartido por TODOS los procesos de Emilia en este PC (servidor, examen, scripts) mediante un archivo privado.
+  // Antes cambiaba por proceso: Claude Code lanzado desde el examen mandaba un token que el servidor no conocía
+  // → el hook negaba todo («Blocked by hook»), hasta leer.
+  if (!process.env.EMILIA_TOKEN_INTERNO) {
+    const f = path.join(DIR_CONFIG, ".token-interno");
+    let t = "";
+    try { t = fsSync.readFileSync(f, "utf8").trim(); } catch { /* primera vez */ }
+    if (!/^[0-9a-f]{48}$/.test(t)) {
+      t = crypto.randomBytes(24).toString("hex");
+      try { fsSync.mkdirSync(DIR_CONFIG, { recursive: true }); fsSync.writeFileSync(f, t, { mode: 0o600 }); } catch { /* sin disco: token de este proceso */ }
+    }
+    process.env.EMILIA_TOKEN_INTERNO = t;
+  }
   return process.env.EMILIA_TOKEN_INTERNO;
 }
 export const urlInterna = () => `http://127.0.0.1:${Number(process.env.PORT ?? 3000)}`;

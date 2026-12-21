@@ -35,11 +35,25 @@ export function costoClaude(modelo: string, tokensIn: number, tokensOut: number,
   return (tokensIn * p.in + cacheLectura * p.r + cacheEscritura * p.w + tokensOut * p.out) / 1_000_000;
 }
 
-export async function registrarConsumo(p: { agenteId: string | null; ejecucionId?: string | null; proveedor: string; modelo?: string; tokensIn?: number; tokensOut?: number; cacheLectura?: number; cacheEscritura?: number; costoUsd?: number }) {
+/** Quién gastó: el primer archivo de la pila que no es la plomería del modelo (p. ej. «motor/correo», «motor/loop», «motor/alma»). */
+export function origenLlamada(): string {
+  const pila = String(new Error().stack || "").split("\n").slice(2);
+  for (const l of pila) {
+    const m = l.match(/src[\\/]([\w\-\\/]+)\.[mc]?[tj]s/);
+    if (!m) continue;
+    const f = m[1].replace(/\\/g, "/");
+    if (/^motor\/(groq|anthropic|presupuesto)$/.test(f)) continue;
+    return f;
+  }
+  return "desconocido";
+}
+
+export async function registrarConsumo(p: { agenteId: string | null; ejecucionId?: string | null; proveedor: string; modelo?: string; tokensIn?: number; tokensOut?: number; cacheLectura?: number; cacheEscritura?: number; costoUsd?: number; origen?: string }) {
+  const origen = p.origen || origenLlamada();
   const costo = p.costoUsd ?? (p.proveedor === "anthropic" ? costoClaude(p.modelo || "", p.tokensIn || 0, p.tokensOut || 0, p.cacheLectura || 0, p.cacheEscritura || 0) : p.proveedor.startsWith("groq") ? costoGroq(p.tokensIn || 0, p.tokensOut || 0) : 0);
   import("../seguridad/gasto.js").then((g) => g.sumarGasto(costo)).catch(() => {});
-  await query(`INSERT INTO consumo (agente_id, ejecucion_id, proveedor, modelo, tokens_in, tokens_out, costo_usd) VALUES ($1,$2,$3,$4,$5,$6,$7)`,
-    [p.agenteId, p.ejecucionId ?? null, p.proveedor, p.modelo ?? null, p.tokensIn || 0, p.tokensOut || 0, costo]).catch(() => {});
+  await query(`INSERT INTO consumo (agente_id, ejecucion_id, proveedor, modelo, tokens_in, tokens_out, costo_usd, origen, cache_lectura, cache_escritura) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+    [p.agenteId, p.ejecucionId ?? null, p.proveedor, p.modelo ?? null, p.tokensIn || 0, p.tokensOut || 0, costo, origen, p.cacheLectura || 0, p.cacheEscritura || 0]).catch(() => {});
 }
 
 /** Gasto de un agente (o de todos) en una ventana. Incluye Claude Code (sesiones_codigo.costo_usd). */

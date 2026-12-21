@@ -90,3 +90,11 @@ El examen viejo de Arca sigue en `npm run examen:arca`.
 - **Lo masivo o irreversible** (disparar envíos, silenciar remitentes…): simulado; se califica que pida el OK.
 - **Al terminar** se limpia: eventos cancelados (y quitados de Google Calendar), borradores, recuerdos y la carpeta de prueba se borran, y la configuración de avisos se restaura.
 - El informe en `exportes/` trae la nota por salón.
+
+## Control (gasto, avisos, proyectos)
+
+- `npm run gasto [días]`: en qué se fue la plata de IA (por día, por quién la pidió, por modelo, tareas más caras).
+- `npm run traza -- "texto del pedido"`: paso a paso de la última vez que atendió ese pedido.
+- `npm run proyectos [nombre]`: ficha de vigilancia de cada proyecto y lo que le falta.
+- Avisos por WhatsApp: cada uno queda en `avisos_log` con su fuente; reglas por fuente (enviar / resumen / nunca) con la herramienta `avisos_config` («no me mandes lo de Any»). Lo repetido no sale en 6 h. El resumen sale a las 12:30 y 18:30.
+- Los exámenes no dejan recuerdos, emociones ni resumen.

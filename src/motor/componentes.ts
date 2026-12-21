@@ -38,7 +38,7 @@ export const FUNCIONES: Funcion[] = [
 
 /** v1: lo que viene APAGADO salvo que lo prendas a mano en Pruebas (no se borra nada). */
 export const APAGADO_V1 = new Set(["fondo:radar", "fondo:sueno", "fondo:lyra", "fondo:gestiones", "fondo:wa_personal", "fondo:system",
-  "fondo:emilia_encargos", "fondo:emilia_resumen", "fondo:emilia_noche", "fondo:emilia_iniciativa"]);
+  "fondo:emilia_encargos", "fondo:emilia_noche", "fondo:emilia_iniciativa"]);
 
 let cache: Map<string, { activo: boolean }> = new Map();
 let cacheT = 0;

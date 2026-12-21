@@ -145,11 +145,19 @@ export async function diffSandbox(ruta: string, ramaBase: string, maxChars = 120
   return { resumen: stat.stdout.trim() || "(sin cambios)", diff: texto.slice(0, maxChars), archivos, truncado: texto.length > maxChars };
 }
 
-export async function estadoGit(ruta: string): Promise<{ rama: string; estado: string; ultimos_commits: string }> {
+export async function estadoGit(ruta: string): Promise<{ rama: string; estado: string; ultimos_commits: string; remoto: string }> {
   const rama = (await git(ruta, "rev-parse --abbrev-ref HEAD")).stdout.trim();
   const estado = (await git(ruta, "status --short")).stdout.trim();
   const log = (await git(ruta, "log --oneline -8")).stdout.trim();
-  return { rama, estado: estado || "(limpio)", ultimos_commits: log };
+  // Contra GitHub: se trae lo del remoto (solo refs, no toca tus archivos) y se cuentan commits por subir / por bajar.
+  let remoto = "";
+  const fetch = await git(ruta, `${await authGit(ruta).catch(() => "")} fetch -q origin`, 45).catch((e: any) => ({ codigo: 1, stdout: "", stderr: String(e?.message || e) }) as any);
+  const cuenta = await git(ruta, "rev-list --left-right --count HEAD...@{u}");
+  if (cuenta.codigo === 0) {
+    const [adelante, atras] = cuenta.stdout.trim().split(/\s+/).map(Number);
+    remoto = `${fetch.codigo === 0 ? "contra GitHub (recién consultado)" : "contra la última copia conocida de GitHub (no pude consultarlo ahora)"}: ${adelante} commit(s) sin subir, ${atras} por bajar.`;
+  } else remoto = "esta rama no tiene rama remota configurada (no sé qué hay en GitHub).";
+  return { rama, estado: estado || "(limpio)", ultimos_commits: log, remoto };
 }
 
 /** Archivos que nunca se suben aunque el proyecto no los ignore (.env, llaves…). Las plantillas (.env.example) sí. */

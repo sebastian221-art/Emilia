@@ -97,19 +97,37 @@ export const memoriaOlvidar: DefTool = {
     // ¿Cuál cubre más palabras del pedido (título + contenido, ya descifrado)? Si uno gana claro, ese es.
     const sinTilde = (t: string) => String(t || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
     const pals = [...new Set(sinTilde(q).split(/[^a-z0-9ñ]+/).filter((w) => w.length >= 3 && !["que", "del", "los", "las", "con", "por", "para", "olvida", "olvidar", "sobre", "eso", "esto"].includes(w)))];
-    const cubre = (x: any) => { const t = sinTilde(`${x.titulo} ${x.resumen || ""}`); return pals.length ? pals.filter((w) => t.includes(w)).length / pals.length : 0; };
-    const orden = xs.map((x) => ({ x, c: cubre(x) })).sort((a, b) => b.c - a.c);
-    const claro = orden[0].c >= 0.6 && orden[0].c > (orden[1]?.c ?? 0) + 0.2;
-    if (xs.length === 1 || claro || (xs[0].score || 0) > 2 * (xs[1].score || 0)) {
-      const elegido = claro ? orden[0].x : xs[0];
-      [n] = await query<any>(`UPDATE bib_nodos SET borrado_en = now() WHERE id = $1 RETURNING titulo`, [elegido.id]);
-      return { ok: true, resumen: `Olvidado: ${n.titulo} (está en la papelera por si acaso).` };
+    const { abrirResumen } = await import("../motor/cifrado.js");
+    const cubre = async (x: any) => { const t = sinTilde(`${x.titulo} ${await abrirResumen(x).catch(() => x.resumen || "")}`); return pals.length ? pals.filter((w) => t.includes(w)).length / pals.length : 0; };
+    const orden = (await Promise.all(xs.map(async (x) => ({ x, c: await cubre(x) })))).sort((a, b) => b.c - a.c);
+    // Solo se borra solo si UNO calza casi todo el pedido y ningún otro se le acerca. Si no, se pregunta:
+    // antes un único resultado parecido («Prueba final de Arca») se borraba aunque no fuera lo pedido.
+    const claro = orden[0].c >= 0.75 && orden[0].c >= (orden[1]?.c ?? 0) + 0.3;
+    if (claro) {
+      [n] = await query<any>(`UPDATE bib_nodos SET borrado_en = now() WHERE id = $1 RETURNING titulo, slug`, [orden[0].x.id]);
+      return { ok: true, resumen: `Olvidado: ${n.titulo} (ref ${n.slug}; está en la papelera, se recupera con memoria_restaurar).` };
     }
-    return { ok: false, error: `Hay varios parecidos; dime cuál (por su ref):\n${xs.map((x) => `• ${x.slug}: ${x.titulo}`).join("\n")}` };
+    return { ok: false, error: `No borré nada: no estoy segura de cuál es. Parecidos (dime la ref exacta o «ninguno»):\n${orden.map(({ x }) => `• ${x.slug}: ${x.titulo}`).join("\n")}` };
   },
 };
 
 
+
+export const memoriaRestaurar: DefTool = {
+  nombre: "memoria_restaurar", modulo: MODULO,
+  descripcion: "Saca un recuerdo de la papelera (lo que se olvidó en los últimos 30 días). Por ref (slug) o por texto del título; sin nada, lista la papelera.",
+  parametros: { type: "object", properties: { ref_o_texto: { type: "string" } }, required: [] },
+  riesgo: "escritura", requiereAprobacion: false,
+  async ejecutar(a) {
+    const q = String(a.ref_o_texto || "").trim();
+    const xs = await query<any>(`SELECT id, slug, titulo, borrado_en FROM bib_nodos WHERE borrado_en > now() - interval '30 days'
+      ${q ? "AND (slug = $1 OR titulo ILIKE '%' || $1 || '%')" : ""} ORDER BY borrado_en DESC LIMIT 10`, q ? [q] : []);
+    if (!xs.length) return { ok: true, resumen: q ? `En la papelera no hay nada que se parezca a «${q}».` : "La papelera está vacía." };
+    if (!q || xs.length > 1) return { ok: true, resumen: `En la papelera${q ? ` (parecidos a «${q}»)` : ""}:\n${xs.map((x) => `• ${x.slug}: ${x.titulo}`).join("\n")}\nDime la ref exacta para recuperarlo.` };
+    await query(`UPDATE bib_nodos SET borrado_en = NULL WHERE id = $1`, [xs[0].id]);
+    return { ok: true, resumen: `Recuperado: ${xs[0].titulo} (ref ${xs[0].slug}).` };
+  },
+};
 
 export const memoriaPersona: DefTool = {
   nombre: "memoria_persona", modulo: MODULO,
@@ -151,4 +169,4 @@ export const memoriaSobreMi: DefTool = {
     return { ok: true, resumen: [perfil.length ? `*Quién eres y lo que te importa*\n${perfil.join("\n")}` : "", vida.length ? `*Lo que te ha pasado*\n${vida.join("\n")}` : ""].filter(Boolean).join("\n\n") };
   },
 };
-export const toolsMemoria: DefTool[] = [memoriaRecordar, memoriaGuardar, memoriaOlvidar, memoriaPersona, memoriaSobreMi];
+export const toolsMemoria: DefTool[] = [memoriaRecordar, memoriaGuardar, memoriaOlvidar, memoriaRestaurar, memoriaPersona, memoriaSobreMi];

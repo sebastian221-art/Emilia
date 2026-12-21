@@ -311,10 +311,10 @@ export const codigoBuscar: DefTool = {
 // ─── Git hacia el repo real (aprobación) ─────────────────────────────────────
 export const codigoGitEstado: DefTool = {
   nombre: "codigo_git_estado", modulo: MODULO,
-  descripcion: "Git LOCAL: rama actual, archivos cambiados sin commit y últimos commits. Para «¿hay cambios sin subir/sin guardar?». Con proyecto (directo, solo lectura) o con sandbox_id. (github_estado solo ve el remoto.)",
+  descripcion: "Git: rama actual, archivos cambiados sin commit, últimos commits y cuántos commits faltan por subir/bajar contra GitHub. Para «¿hay cambios sin subir/sin guardar?». Con proyecto (directo, solo lectura) o con sandbox_id. (github_estado solo ve el remoto.)",
   parametros: { type: "object", properties: { proyecto: PROYECTO_LECTURA, sandbox_id: SANDBOX_ID } },
   riesgo: "lectura", requiereAprobacion: false,
-  async ejecutar(a) { const s = { ruta: await rutaParaLeer(a) }; const e = await estadoGit(s.ruta); return { ok: true, datos: e, resumen: `rama ${e.rama}\n${e.estado}\n${e.ultimos_commits}` }; },
+  async ejecutar(a) { const s = { ruta: await rutaParaLeer(a) }; const e = await estadoGit(s.ruta); return { ok: true, datos: e, resumen: `rama ${e.rama} · ${e.remoto}\ncambios sin commit:\n${e.estado}\núltimos commits:\n${e.ultimos_commits}` }; },
 };
 
 export const codigoCommit: DefTool = {

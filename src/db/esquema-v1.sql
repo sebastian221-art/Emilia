@@ -79,3 +79,26 @@ CREATE INDEX IF NOT EXISTS idx_pasos_tool ON pasos(ejecucion_id) WHERE tipo = 't
 -- Examen v1 por herramientas: 'real' = las herramientas seguras se ejecutan de verdad (marcadas PRUEBA-EMILIA y se limpian después).
 ALTER TABLE examen_casos ADD COLUMN IF NOT EXISTS modo TEXT NOT NULL DEFAULT 'simulado';
 ALTER TABLE examen_casos ADD COLUMN IF NOT EXISTS orden INT NOT NULL DEFAULT 1000;
+
+-- Gasto: de dónde salió cada llamada (archivo que la pidió) y cuánto fue caché.
+ALTER TABLE consumo ADD COLUMN IF NOT EXISTS origen TEXT;
+ALTER TABLE consumo ADD COLUMN IF NOT EXISTS cache_lectura INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE consumo ADD COLUMN IF NOT EXISTS cache_escritura INTEGER NOT NULL DEFAULT 0;
+CREATE INDEX IF NOT EXISTS idx_consumo_fecha ON consumo(creado_en DESC);
+
+-- Avisos por WhatsApp: qué salió, de dónde, y qué reglas tiene cada fuente (enviar / resumen / nunca).
+CREATE TABLE IF NOT EXISTS avisos_log (
+  id        BIGSERIAL PRIMARY KEY,
+  fuente    TEXT NOT NULL,
+  nivel     TEXT NOT NULL,
+  estado    TEXT NOT NULL,            -- enviado | resumen | silencio | repetido | apagado | fallo
+  huella    TEXT NOT NULL,
+  texto     TEXT NOT NULL,
+  creado_en TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_avisos_log_fuente ON avisos_log(fuente, creado_en DESC);
+CREATE TABLE IF NOT EXISTS avisos_reglas (
+  fuente  TEXT PRIMARY KEY,
+  modo    TEXT NOT NULL CHECK (modo IN ('enviar','resumen','nunca')),
+  cambiado_en TIMESTAMPTZ NOT NULL DEFAULT now()
+);

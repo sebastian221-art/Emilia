@@ -269,6 +269,10 @@ export async function asegurarMonitoresSistema() {
   const docker = (process.env.DOCKER_ACTIVO || "false").toLowerCase() === "true";
   // v1 sin Docker: esos dos no se vigilan (si ya estaban, se apagan para que no avisen «caído»).
   if (!docker) await query(`UPDATE monitores SET activo = false WHERE nombre IN ('Buscador SearXNG', 'Navegador Lightpanda')`).catch(() => {});
+  // Un monitor apagado no puede tener incidentes abiertos: se cierran (si no, Emilia sigue diciendo «está caído»).
+  await query(`UPDATE incidentes i SET fin = now(), resumen = COALESCE(i.resumen, 'Cerrado: ese servicio ya no se vigila.')
+               FROM monitores m WHERE i.monitor_id = m.id AND i.fin IS NULL AND NOT m.activo`).catch(() => {});
+  await query(`UPDATE monitores SET incidente_id = NULL, estado = 'desconocido' WHERE NOT activo AND incidente_id IS NOT NULL`).catch(() => {});
   if (docker && process.env.SEARXNG_URL) base.push({ nombre: "Buscador SearXNG", tipo: "url", cada_seg: 600, fallos: 3, config: { url: `${process.env.SEARXNG_URL.replace(/\/+$/, "")}/healthz` } } as any);
   if (docker && process.env.LIGHTPANDA_URL) base.push({ nombre: "Navegador Lightpanda", tipo: "url", cada_seg: 600, fallos: 3, config: { url: `${process.env.LIGHTPANDA_URL.replace(/^ws/, "http").replace(/\/+$/, "")}/json/version` } } as any);
   // Any (chatbot del mall): si está configurado, se vigila que esté arriba; la calidad la mide calidad-any.

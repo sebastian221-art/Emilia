@@ -111,19 +111,31 @@ export function recortarAviso(texto: string, lineas = 4, max = 420): string {
 /** agente: quién habla (su cuaderno guarda el contexto para que pueda seguir la conversación). */
 export async function avisarJefe(texto: string, nivel: "critico" | "normal" = "normal", origen = "iris", agente = "iris"): Promise<"enviado" | "diferido" | "fallo"> {
   const cfg = await configIris();
+  // Reglas por fuente (enviar / resumen / nunca) y nada repetido en 6 h. Lo crítico siempre sale, salvo «nunca».
+  const R = await import("./avisos-reglas.js");
+  const fuente = R.fuenteDeLaPila(), h = R.huella(texto);
+  const modo = await R.reglaDe(fuente);
+  if (modo === "nunca") { await R.anotar(fuente, nivel, "apagado", texto, h); return "diferido"; }
+  if (nivel !== "critico" && await R.yaSalio(fuente, h)) { await R.anotar(fuente, nivel, "repetido", texto, h); return "diferido"; }
+  if (nivel !== "critico" && modo === "resumen") {
+    await query(`INSERT INTO avisos_diferidos (texto, origen, digesto) VALUES ($1, $2, true)`, [texto, R.FUENTES[fuente]?.nombre || fuente]);
+    await R.anotar(fuente, nivel, "resumen", texto, h);
+    return "diferido";
+  }
+  const anotarFinal = async (r: "enviado" | "diferido" | "fallo", estado?: string) => { await R.anotar(fuente, nivel, estado || (r === "enviado" ? "enviado" : r === "fallo" ? "fallo" : "silencio"), texto, h); return r; };
   // Una sola voz: lo no urgente de ciertos agentes espera al resumen de Emilia (a las horas configuradas).
   if (nivel !== "critico") {
     const { vaAlResumen } = await import("./administradora.js");
     if (await vaAlResumen(origen, agente).catch(() => false)) {
       await query(`INSERT INTO avisos_diferidos (texto, origen, digesto) VALUES ($1, $2, true)`, [texto, agente || origen]);
-      return "diferido";
+      return anotarFinal("diferido", "resumen");
     }
   }
   if (nivel !== "critico" && enSilencio(cfg)) {
     await query(`INSERT INTO avisos_diferidos (texto, origen) VALUES ($1, $2)`, [texto, origen]);
-    return "diferido";
+    return anotarFinal("diferido", "silencio");
   }
-  return (await enviar(nivel === "critico" ? texto : recortarAviso(texto), agente)) ? "enviado" : "fallo";
+  return anotarFinal((await enviar(nivel === "critico" ? texto : recortarAviso(texto), agente)) ? "enviado" : "fallo");
 }
 
 /** Al terminar el silencio, entrega lo guardado en UN mensaje. Lo llama el reloj cada minuto. */

@@ -42,6 +42,8 @@ export const MODULOS: ModuloCapacidades[] = [
   { ruta: "tools/any.ts",          exporta: "toolsAny",          tipo: "tools" },
   { ruta: "tools/lecciones.ts",    exporta: "toolsLecciones",    tipo: "tools" },
   { ruta: "tools/estado-general.ts", exporta: "toolsEstadoGeneral", tipo: "tools" },
+  { ruta: "tools/avisos.ts",         exporta: "toolsAvisos",        tipo: "tools" },
+  { ruta: "tools/proyecto-revision.ts", exporta: "toolsProyectoRevision", tipo: "tools" },
   { ruta: "tools/agentes.ts",      exporta: "toolsAgentes",      tipo: "tools" },
   { ruta: "tools/observar.ts",     exporta: "toolsObservar",     tipo: "tools" },
   { ruta: "tools/conocimiento.ts", exporta: "toolsConocimiento", tipo: "tools" },

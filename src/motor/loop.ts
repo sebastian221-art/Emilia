@@ -201,7 +201,9 @@ async function correrTareaInterna(agenteId: string, mensajeUsuario: string, op: 
 
   const r = await bucle(estado, tools, invocables, ctx);
   // Emilia con él: que no suene a asistente, y que sienta lo que hablaron.
-  const almaActiva = ag.es_administrador && conv && conv.canal !== "delegacion" && (process.env.ALMA || "true") !== "false";
+  // Los exámenes no dejan huella: ni emociones, ni recuerdos, ni resumen (antes Emilia «recordaba» fallos de exámenes viejos como si fueran reales).
+  const esExamen = conv?.canal === "evaluacion";
+  const almaActiva = ag.es_administrador && conv && !esExamen && conv.canal !== "delegacion" && (process.env.ALMA || "true") !== "false";
   if (almaActiva && r.ok && r.respuesta && r.estado !== "esperando_aprobacion") {
     const { filtroRobot } = await import("./alma.js");
     r.respuesta = await filtroRobot(r.respuesta);
@@ -209,7 +211,7 @@ async function correrTareaInterna(agenteId: string, mensajeUsuario: string, op: 
   if (almaActiva && r.estado !== "esperando_aprobacion") {
     import("../tools/memoria.js").then((m) => m.conversacionDelJefe(conv!.id)).then(async (esJefe) => { if (esJefe) (await import("./alma.js")).programarSentir(conv!.id); }).catch(() => {});
   }
-  if (conv && r.estado !== "esperando_aprobacion") {
+  if (conv && !esExamen && r.estado !== "esperando_aprobacion") {
     resumirSiHaceFalta(conv, ag.memoria).catch(() => {});
     // Memoria: Lara guarda lo que vale la pena cuando la conversación hace una pausa (o ya van varios mensajes).
     if ((ag.memoria?.modo || "por_sesion") !== "ninguna") {
