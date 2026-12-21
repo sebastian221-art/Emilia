@@ -17,8 +17,23 @@ function get() {
   if (!process.env.ANTHROPIC_API_KEY) throw new Error("Falta ANTHROPIC_API_KEY en .env para usar modelos Claude.");
   // Las claves de usuario (sk-ant-usr…) no están atadas a un workspace: Anthropic exige el header anthropic-workspace-id.
   // Alternativa: crear la clave DENTRO de un workspace (console → Workspaces → API Keys) y no hace falta el header.
-  if (!cliente) cliente = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY, defaultHeaders: process.env.ANTHROPIC_WORKSPACE_ID ? { "anthropic-workspace-id": process.env.ANTHROPIC_WORKSPACE_ID } : undefined });
+  if (!cliente) cliente = blindar(new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY, defaultHeaders: process.env.ANTHROPIC_WORKSPACE_ID ? { "anthropic-workspace-id": process.env.ANTHROPIC_WORKSPACE_ID } : undefined }));
   return cliente;
+}
+
+/** Un texto cortado a la mitad de un emoji deja medio carácter («surrogate» suelto) y Anthropic rechaza TODO el pedido
+ *  con 400 «not valid JSON». Como queda en el historial, la conversación quedaba trabada para siempre. Se limpia todo lo que sale. */
+export function sanear<T>(x: T): T {
+  if (typeof x === "string") return ((x as any).toWellFormed ? (x as any).toWellFormed() : x.replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, "\uFFFD")) as any;
+  if (Array.isArray(x)) return x.map(sanear) as any;
+  if (x && typeof x === "object" && Object.getPrototypeOf(x) === Object.prototype) { const o: any = {}; for (const [k, v] of Object.entries(x)) o[k] = sanear(v); return o; }
+  return x;
+}
+export function blindar<C extends Anthropic>(c: C): C {
+  const m: any = c.messages, crear = m.create.bind(m), stream = m.stream.bind(m);
+  m.create = (cuerpo: any, ...r: any[]) => crear(sanear(cuerpo), ...r);
+  m.stream = (cuerpo: any, ...r: any[]) => stream(sanear(cuerpo), ...r);
+  return c;
 }
 
 /**

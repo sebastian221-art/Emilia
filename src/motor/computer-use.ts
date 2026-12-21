@@ -355,7 +355,8 @@ export async function usarComputador(op: OpcionesUsoPc): Promise<ResultadoUsoPc>
   };
 
   // ── Modelo ──
-  const cliente = op.llamarModelo ? null : new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY, defaultHeaders: process.env.ANTHROPIC_WORKSPACE_ID ? { "anthropic-workspace-id": process.env.ANTHROPIC_WORKSPACE_ID } : undefined });
+  const { blindar } = await import("./anthropic.js");
+  const cliente = op.llamarModelo ? null : blindar(new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY, defaultHeaders: process.env.ANTHROPIC_WORKSPACE_ID ? { "anthropic-workspace-id": process.env.ANTHROPIC_WORKSPACE_ID } : undefined }));
   const llamar = async (req: any) => {
     if (op.llamarModelo) return op.llamarModelo(req);
     if (!process.env.ANTHROPIC_API_KEY) throw new Error("Falta ANTHROPIC_API_KEY: el uso del computador usa la API de Claude.");
