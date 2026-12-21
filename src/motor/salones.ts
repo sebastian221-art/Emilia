@@ -39,11 +39,11 @@ export const SALONES: Salon[] = [
     descripcion: "Su memoria (lo que sabe de ti y de tus cosas), sus carpetas de conocimiento, las tareas programadas, la vigilancia de servicios y cómo va el sistema.",
     tools: ["memoria_olvidar", "memoria_restaurar", "memoria_persona", "personal_buscar", "personal_ver", "carpeta_listar", "carpeta_ver", "carpeta_crear", "carpeta_importar",
       "conocimiento_guardar", "conocimiento_buscar", "conocimiento_listar", "cerebro_estado", "leccion_listar",
-      "observar_logs", "observar_ejecuciones", "observar_actividad", "observar_flujos", "flujo_activos", "flujo_cancelar",
+      "observar_logs", "observar_ejecuciones", "observar_actividad", "actividad_exportar", "observar_flujos", "flujo_activos", "flujo_cancelar",
       "disparador_listar", "disparador_estado", "disparador_crear",
-      "vigilancia_estado", "proyecto_revision", "vigilancia_incidentes", "vigilancia_informe", "vigilancia_agregar", "vigilancia_quitar", "copia_ahora",
+      "vigilancia_estado", "proyecto_revision", "vigilancia_incidentes", "vigilancia_informe", "vigilancia_agregar", "vigilancia_quitar", "copia_ahora", "emilia_reiniciar",
       "voz_hablar", "voz_transcribir", "voz_generar_audio", "arca_revisar", "arca_probar"],
-    claves: /\barca\b|conexi[oó]n(es)?|te ca[ií]ste|por qu[eé] (te )?(ca[ií]ste|reiniciaste|cerraste)|recuerd(a|as|o)\b|acu[eé]rdate|memoria|qu[eé] sabes de|olvida|\bnota\b|carpeta|conocimiento|tareas? programad|cada (d[ií]a|lunes|semana|hora)|todos los d[ií]as|\bflujos?\b|vigil|servicios?\b.*(ca[ií]d|arriba|bien)|c[oó]mo (est[aá]|va) el sistema|qu[eé] (hiciste|has hecho)|copia de seguridad|aud[ií]o|nota de voz|resp[oó]ndeme (con|en) voz/i,
+    claves: /\barca\b|reinici|trazas?\b|qu[eé] hiciste hoy|\.env\b|conexi[oó]n(es)?|te ca[ií]ste|por qu[eé] (te )?(ca[ií]ste|reiniciaste|cerraste)|recuerd(a|as|o)\b|acu[eé]rdate|memoria|qu[eé] sabes de|olvida|\bnota\b|carpeta|conocimiento|tareas? programad|cada (d[ií]a|lunes|semana|hora)|todos los d[ií]as|\bflujos?\b|vigil|servicios?\b.*(ca[ií]d|arriba|bien)|c[oó]mo (est[aá]|va) el sistema|qu[eé] (hiciste|has hecho)|copia de seguridad|aud[ií]o|nota de voz|resp[oó]ndeme (con|en) voz/i,
     conexiones: [{ nombre: "Base de datos", env: ["DATABASE_URL"] }],
   },
   {
@@ -87,9 +87,9 @@ export const SALONES: Salon[] = [
   {
     id: "pc", nombre: "PC", color: "#94a3b8",
     descripcion: "Tu computador: archivos, comandos de PowerShell, abrir programas, ver la pantalla, y usarlo con mouse y teclado (computer use) cuando no hay otra vía.",
-    tools: ["pc_operar", "pc_ver_pantalla", "pc_sesiones", "pc_detener", "pc_perfiles", "pc_info", "pc_listar", "pc_buscar_archivos", "pc_leer_archivo", "pc_escribir_archivo",
+    tools: ["pc_operar", "pc_ver_pantalla", "pc_cambios", "pc_sesiones", "pc_detener", "pc_perfiles", "pc_info", "pc_listar", "pc_buscar_archivos", "pc_leer_archivo", "pc_escribir_archivo",
       "pc_adjuntar", "pc_ejecutar", "pc_abrir", "pc_ventanas", "pc_procesos", "pc_cerrar_app", "pc_portapapeles", "pc_ver_imagen"],
-    claves: /\bpc\b|computador|pantalla|escritorio|descargas|documentos|carpeta de|archivo|abre|abr[ií]|cierra|programa|ventana|powershell|excel|word|clic|mouse|teclado/i,
+    claves: /\bpc\b|computador|cambiaste|deshaz|deshacer|registro de windows|edge|ram\b|procesos|pantalla|escritorio|descargas|documentos|carpeta de|archivo|abre|abr[ií]|cierra|programa|ventana|powershell|excel|word|clic|mouse|teclado/i,
     conexiones: [{ nombre: "Este PC (Windows)", env: [] }],
   },
   {

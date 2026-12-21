@@ -10,6 +10,9 @@ const ETIQUETAS: Record<string, string> = {
   jelcom_disparar_envio: "Disparar el envío en Jelcom", jelcom_reanudar_envio: "Reanudar el envío en Jelcom", jelcom_dividir_envio: "Dividir el envío en Jelcom",
   empresa_crear_agente: "Crear un agente nuevo", empresa_crear_puesto: "Crear un puesto de trabajo", empresa_eliminar_puesto: "Eliminar un puesto",
   sistema_accion_sensible: "Acción sensible de prueba",
+  pc_cerrar_app: "Cerrar un programa en tu PC", pc_operar: "Usar tu PC con mouse y teclado", emilia_reiniciar: "Reiniciarme (recargo el .env)",
+  codigo_ejecutar_claude: "Pedirle a Claude Code un cambio en un sandbox", codigo_registrar_proyecto: "Registrar un proyecto", runtime_reiniciar: "Reiniciar un proyecto", railway_reiniciar: "Reiniciar el servicio en Railway",
+  correo_enviar: "Enviar un correo", mensaje_enviar: "Mandar un WhatsApp a otra persona",
 };
 
 function etiqueta(nombre: string): string {
@@ -26,9 +29,23 @@ function valor(v: unknown): string {
 }
 
 /** Texto de la pausa para el jefe. */
-export function textoAprobacion(nombre: string, args: Record<string, unknown>, extra?: string): string {
-  const lineas = Object.entries(args || {}).map(([k, v]) => [k, valor(v)]).filter(([, v]) => v).map(([k, v]) => `• ${k.replace(/_/g, " ")}: ${v}`);
-  return [`⏸ *Necesito tu OK*`, etiqueta(nombre), ...lineas, extra || "", `Responde *ok* para aprobar o *no* para rechazar.`].filter(Boolean).join("\n");
+/** Qué tan delicado es, en palabras (no el nivel técnico). */
+export function riesgoEnPalabras(nombre: string, args: Record<string, unknown>, riesgo?: string): string {
+  const cmd = String((args as any)?.comando || "");
+  if (nombre === "pc_ejecutar" && /^\s*(\$\w+\s*=[^;]+;\s*)*(get-|select-|test-|resolve-|invoke-webrequest[^;]*-method\s+get|git\s+(status|log|diff|show))/i.test(cmd) && !/\b(set-|remove-|stop-|new-item|reg\s+(add|delete)|rm\b|del\b)/i.test(cmd)) return "bajo: solo consulta, no cambia nada";
+  if (nombre === "pc_ejecutar" && /(invoke-webrequest|invoke-restmethod|iwr|irm|curl|wget)\b/i.test(cmd)) return "medio: le envía una petición a un servicio de internet (no cambia nada en tu PC)";
+  if (/^(codigo_push|github_|railway_|jelcom_disparar|jelcom_reanudar|correo_enviar|mensaje_enviar)/.test(nombre)) return "alto: sale hacia afuera (GitHub, Railway, mensajes) y no se deshace fácil";
+  if (riesgo === "sistema" || /^pc_(ejecutar|operar|cerrar_app)/.test(nombre)) return "medio: cambia algo en tu PC";
+  return riesgo === "lectura" ? "bajo: solo lee" : "medio: cambia algo";
+}
+
+export function textoAprobacion(nombre: string, args: Record<string, unknown>, extra?: string, ctx?: { para?: string; riesgo?: string }): string {
+  const lineas = Object.entries(args || {}).filter(([k]) => !/^(timeout_seg|max_pasos|perfil|motor)$/.test(k)).map(([k, v]) => [k, valor(v)]).filter(([, v]) => v).map(([k, v]) => `• ${k.replace(/_/g, " ")}: ${v}`);
+  return [`🔐 *Necesito tu OK*`, `*Quiero:* ${etiqueta(nombre).replace(/^./, (c) => c.toLowerCase())}`,
+    ...lineas.slice(0, 4),
+    ctx?.para ? `*Para:* ${ctx.para.length > 140 ? ctx.para.slice(0, 137) + "…" : ctx.para}` : "",
+    `*Riesgo:* ${riesgoEnPalabras(nombre, args, ctx?.riesgo)}`,
+    extra || "", `Responde *ok* o *no*.`].filter(Boolean).join("\n");
 }
 
 /** Detalle corto para la tabla de aprobaciones (panel). */

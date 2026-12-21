@@ -102,3 +102,14 @@ CREATE TABLE IF NOT EXISTS avisos_reglas (
   modo    TEXT NOT NULL CHECK (modo IN ('enviar','resumen','nunca')),
   cambiado_en TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- Lo que Emilia cambió en tu PC (para revisarlo o deshacerlo): comandos que modifican, apps cerradas, archivos escritos, uso del PC.
+CREATE TABLE IF NOT EXISTS cambios_pc (
+  id           BIGSERIAL PRIMARY KEY,
+  herramienta  TEXT NOT NULL,
+  detalle      TEXT NOT NULL,
+  resultado    TEXT,
+  ejecucion_id UUID,
+  creado_en    TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_cambios_pc_fecha ON cambios_pc(creado_en DESC);

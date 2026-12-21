@@ -14,6 +14,8 @@
 //  (scripts/windows/instalar-inicio.ps1).
 // ─────────────────────────────────────────────────────────────────────────────
 import "dotenv/config";
+import dotenv from "dotenv";
+import dns from "node:dns";
 import { spawn, execFile, execFileSync, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -73,6 +75,33 @@ export async function avisarDirecto(texto: string): Promise<boolean> {
 const git = (...a: string[]) => execFileSync("git", a, { cwd: RAIZ, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 120_000 }).trim();
 const versionActual = () => { try { return git("rev-parse", "--short", "HEAD"); } catch { return null; } };
 
+// ── .env fresco en cada arranque ──
+// Antes el vigía leía el .env UNA vez y se lo heredaba a Emilia: cambiar una clave y reiniciar no servía
+// (Emilia seguía con la vieja; dotenv no pisa lo heredado). Ahora cada arranque lee el .env del disco.
+const ARCHIVO_ENV = path.join(RAIZ, ".env");
+const ENV_BUENO = path.join(DATA, "env.ultimo-bueno");
+const leerEnv = (): Record<string, string> => { try { return dotenv.parse(fs.readFileSync(ARCHIVO_ENV)); } catch { return {}; } };
+const clavesDelEnv = new Set(Object.keys(leerEnv()));   // lo que vino del .env al arrancar el vigía (no del sistema)
+function entornoFresco(): NodeJS.ProcessEnv {
+  const fresco = leerEnv();
+  const base: NodeJS.ProcessEnv = { ...process.env };
+  for (const k of clavesDelEnv) delete base[k];          // fuera lo viejo del .env…
+  for (const k of Object.keys(fresco)) clavesDelEnv.add(k);
+  Object.assign(process.env, fresco);                    // …el vigía también se entera (token de WhatsApp, etc.)
+  return { ...base, ...fresco };
+}
+const textoEnv = () => { try { return fs.readFileSync(ARCHIVO_ENV, "utf8"); } catch { return ""; } };
+function guardarEnvBueno() { try { fs.mkdirSync(DATA, { recursive: true }); fs.writeFileSync(ENV_BUENO, textoEnv(), { mode: 0o600 }); } catch {} }
+
+/** ¿Hay internet? Si no, reiniciar a Emilia no arregla nada (el 20-dic se reinició 4 veces por eso). */
+async function hayInternet(): Promise<boolean> {
+  for (const host of ["api.anthropic.com", "graph.facebook.com", "dns.google"]) {
+    const ok = await Promise.race([dns.promises.lookup(host).then(() => true, () => false), new Promise<boolean>((r) => setTimeout(() => r(false), 5000))]);
+    if (ok) return true;
+  }
+  return false;
+}
+
 // ── El servidor ──
 let hijo: ChildProcess | null = null;
 let arrancadoEn = 0, fallosSalud = 0, apagando = false, enPausaHasta = 0, avisoBaseEn = 0;
@@ -82,7 +111,7 @@ function arrancar(motivo: string) {
   if (hijo) return;
   estado.version = versionActual(); guardar();
   log(`[vigía] Arrancando Emilia (${estado.version || "sin git"}) — ${motivo}`);
-  hijo = spawn(cmdNode, ["--import", "tsx", process.env.VIGIA_SERVIDOR || "src/server.ts"], { cwd: RAIZ, env: { ...process.env, EMILIA_VIGIA: "1", EMILIA_VERSION: estado.version || "" }, stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
+  hijo = spawn(cmdNode, ["--import", "tsx", process.env.VIGIA_SERVIDOR || "src/server.ts"], { cwd: RAIZ, env: { ...entornoFresco(), EMILIA_VIGIA: "1", EMILIA_VERSION: estado.version || "" }, stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
   arrancadoEn = Date.now(); fallosSalud = 0;
   for (const s of [hijo.stdout!, hijo.stderr!]) {
     let resto = "";
@@ -149,6 +178,10 @@ async function revisarSalud() {
   } catch (e: any) {
     fallosSalud++;
     log(`[vigía] /api/salud no respondió (${fallosSalud}/3): ${e?.message || e}`);
+    if (fallosSalud >= 3 && hijo && !(await hayInternet())) {
+      log("[vigía] /api/salud no responde, pero tampoco hay internet: no la reinicio (no arreglaría nada). Espero a que vuelva la red.");
+      fallosSalud = 0; return;
+    }
     if (fallosSalud >= 3 && hijo) {
       log("[vigía] Emilia está colgada: la reinicio.");
       fallosSalud = 0; arrancadoEn = Date.now();   // no lo vuelvas a juzgar mientras muere y arranca
@@ -228,6 +261,7 @@ export async function actualizar(): Promise<{ ok: boolean; detalle: string }> {
 // «npm run reiniciar» / «npm run apagar» / botones de la oficina: dejan un archivo pedido y el vigía lo atiende.
 const PEDIDO_REINICIAR = path.join(DATA, "reiniciar.pedido");
 const PEDIDO_APAGAR = path.join(DATA, "apagar.pedido");
+let reiniciando = false;
 async function revisarPedidosControl() {
   if (fs.existsSync(PEDIDO_APAGAR)) {
     try { fs.unlinkSync(PEDIDO_APAGAR); } catch {}
@@ -235,12 +269,34 @@ async function revisarPedidosControl() {
     estado.apagadaEn = new Date().toISOString(); guardar();
     await detener(); process.exit(0);
   }
-  if (fs.existsSync(PEDIDO_REINICIAR)) {
+  if (fs.existsSync(PEDIDO_REINICIAR) && !reiniciando) {
+    // El pedido puede traer {motivo, siguiente} (lo escribe Emilia con emilia_reiniciar) o solo una fecha (npm run reiniciar).
+    let pedido: { motivo?: string; siguiente?: string; avisar?: boolean } = {};
+    try { const t = fs.readFileSync(PEDIDO_REINICIAR, "utf8"); if (t.trim().startsWith("{")) pedido = JSON.parse(t); } catch {}
     try { fs.unlinkSync(PEDIDO_REINICIAR); } catch {}
     if (actualizando) return;
-    log("[vigía] Reinicio pedido.");
-    apagando = true; await detener(); apagando = false;
-    arrancar("reinicio pedido");
+    reiniciando = true;
+    try {
+      log(`[vigía] Reinicio pedido${pedido.motivo ? ` (${pedido.motivo})` : ""}.`);
+      const t0 = Date.now(), envCambio = textoEnv() !== (fs.existsSync(ENV_BUENO) ? fs.readFileSync(ENV_BUENO, "utf8") : textoEnv());
+      apagando = true; await detener(); apagando = false;
+      arrancar(`reinicio pedido${pedido.motivo ? `: ${pedido.motivo}` : ""}`);
+      let sana = await esperarSana(GRACIA_MS + 60_000);
+      // Salvaguarda: si con el .env nuevo no levanta, vuelve al último .env con el que sí funcionó.
+      if (!sana && envCambio && fs.existsSync(ENV_BUENO)) {
+        const fallido = path.join(DATA, `env.fallido-${new Date().toISOString().replace(/[:.]/g, "-")}`);
+        try { fs.copyFileSync(ARCHIVO_ENV, fallido); fs.copyFileSync(ENV_BUENO, ARCHIVO_ENV); } catch {}
+        log(`[vigía] Con el .env nuevo no levantó: vuelvo al último que funcionó (el nuevo quedó en ${path.basename(fallido)}).`);
+        apagando = true; await detener(); apagando = false;
+        arrancar("vuelta al .env anterior");
+        sana = await esperarSana(GRACIA_MS + 60_000);
+        await avisarDirecto(`⚠️ Me reinicié${pedido.motivo ? ` para ${pedido.motivo}` : ""} pero con el .env nuevo no levanté. Volví al .env anterior${sana ? " y ya estoy arriba" : ", y AÚN no respondo"}. El que falló quedó guardado como ${path.basename(fallido)}.`);
+      } else if (pedido.avisar !== false && pedido.motivo) {
+        const seg = Math.round((Date.now() - t0) / 1000);
+        await avisarDirecto(sana ? `✅ Ya volví (tardé ${seg} s). Motivo: ${pedido.motivo}.${envCambio ? " Cargué el .env nuevo." : ""}${pedido.siguiente ? ` Sigo con: ${pedido.siguiente} — escríbeme «sigue» si quieres que lo haga ya.` : ""}` : `⚠️ Me reinicié (${pedido.motivo}) y no respondo después de ${seg} s. Revisa los logs o corre npm run estado.`);
+      }
+      if (sana) guardarEnvBueno();
+    } finally { reiniciando = false; }
   }
 }
 
@@ -262,6 +318,7 @@ if (process.argv[1] && /vigia\.(ts|js|mjs)$/.test(process.argv[1]) && !process.e
   }
   log(`[vigía] Vigía arriba (pid ${process.pid}). Panel en http://127.0.0.1:${PORT}`);
   arrancar("inicio");
+  esperarSana(GRACIA_MS + 60_000).then((ok) => { if (ok) guardarEnvBueno(); }).catch(() => {});
   setInterval(revisarSalud, CADA_MS);
   setInterval(revisarPedido, 3_000);
   for (const p of [PEDIDO_APAGAR, PEDIDO_REINICIAR]) { try { fs.unlinkSync(p); } catch {} }   // un pedido viejo no apaga la Emilia que recién arranca

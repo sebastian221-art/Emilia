@@ -135,7 +135,10 @@ export async function avisarJefe(texto: string, nivel: "critico" | "normal" = "n
     await query(`INSERT INTO avisos_diferidos (texto, origen) VALUES ($1, $2)`, [texto, origen]);
     return anotarFinal("diferido", "silencio");
   }
-  return anotarFinal((await enviar(nivel === "critico" ? texto : recortarAviso(texto), agente)) ? "enviado" : "fallo");
+  const salio = await enviar(nivel === "critico" ? texto : recortarAviso(texto), agente);
+  // Sin red (o WhatsApp caído): no se pierde. Queda guardado y el reloj lo entrega cuando vuelva la conexión.
+  if (!salio) await query(`INSERT INTO avisos_diferidos (texto, origen) VALUES ($1, $2)`, [`(no te llegó a su hora) ${texto}`, origen]).catch(() => {});
+  return anotarFinal(salio ? "enviado" : "fallo");
 }
 
 /** Al terminar el silencio, entrega lo guardado en UN mensaje. Lo llama el reloj cada minuto. */
@@ -148,7 +151,7 @@ export async function entregarDiferidos(): Promise<number> {
   // Corto: una línea por aviso (el detalle se pide con «más» o «lee el correo #ref»).
   const linea = (t: string) => t.replace(/\*/g, "").split("\n").filter((l) => l.trim()).slice(0, 2).join(" — ").slice(0, 160);
   const lista = xs.slice(0, 8).map((x) => `• ${hora(x.creado_en)} ${linea(x.texto)}`).join("\n");
-  const texto = `🌙 Mientras no estabas (${xs.length}):\n${lista}${xs.length > 8 ? `\n…y ${xs.length - 8} más. Di «más» para verlos.` : ""}`;
+  const texto = `🌙 Lo que quedó guardado (${xs.length}):\n${lista}${xs.length > 8 ? `\n…y ${xs.length - 8} más. Di «más» para verlos.` : ""}`;
   guardarCompleto(xs.map((x) => `🕐 ${hora(x.creado_en)} · ${x.texto}`).join("\n\n"));
   if (await enviar(texto)) await query(`UPDATE avisos_diferidos SET enviado_en = now() WHERE id = ANY($1::uuid[])`, [xs.map((x) => x.id)]);
   return xs.length;

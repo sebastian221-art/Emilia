@@ -86,6 +86,7 @@ export function aWhatsapp(t: string): string {
 
 export async function enviarTextoWhatsapp(numero: string, texto: string, op: { plantilla?: string } = {}): Promise<ResultadoEnvio> {
   texto = aWhatsapp(texto);
+  if ((texto as any).toWellFormed) texto = (texto as any).toWellFormed();   // un emoji cortado a la mitad no debe romper el envío
   const to = limpiar(numero);
   if (!to) return { ok: false, error: "Número vacío." };
   // Fuera de la ventana: va como plantilla aprobada (una variable con el texto en una línea).

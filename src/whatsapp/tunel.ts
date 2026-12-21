@@ -9,6 +9,33 @@ import ngrok from "@ngrok/ngrok";
 /** La URL pública del túnel en esta corrida (la usa Arca para probar el webhook de punta a punta). */
 export let urlTunel: string | null = null;
 
+let listenerActual: any = null, reintento: NodeJS.Timeout | null = null, intentos = 0, vigilante: NodeJS.Timeout | null = null;
+
+/** Si el túnel no levantó (sin internet al arrancar) o se cae después, se reintenta solo:
+ *  antes quedaba muerto hasta el próximo reinicio y Emilia no recibía WhatsApp (el 20-dic, ~12 h). */
+function reintentarLuego(puerto: number) {
+  if (reintento) return;
+  const seg = [30, 60, 120, 300][Math.min(intentos, 3)];
+  intentos++;
+  reintento = setTimeout(() => { reintento = null; iniciarTunel(puerto).catch(() => {}); }, seg * 1000);
+  reintento.unref?.();
+}
+function vigilarTunel(puerto: number) {
+  if (vigilante) return;
+  vigilante = setInterval(async () => {
+    if (!urlTunel) return;
+    try {
+      const r = await fetch(`${urlTunel}/webhook/whatsapp`, { signal: AbortSignal.timeout(15_000), headers: { "ngrok-skip-browser-warning": "1" } });
+      if (!r.headers.get("ngrok-error-code")) return;   // respondió Emilia (aunque sea 403): el túnel está vivo
+      console.warn(`[túnel] ngrok dice que el túnel no llega (${r.headers.get("ngrok-error-code")}): lo vuelvo a levantar.`);
+    } catch { return; }   // sin internet: no hay nada que hacer todavía
+    try { await listenerActual?.close?.(); } catch { /* ya estaba cerrado */ }
+    urlTunel = null; listenerActual = null;
+    iniciarTunel(puerto).catch(() => {});
+  }, 5 * 60_000);
+  vigilante.unref?.();
+}
+
 export async function iniciarTunel(puerto: number): Promise<string | null> {
   const authtoken = process.env.NGROK_AUTHTOKEN;
   if (!authtoken) {
@@ -23,7 +50,9 @@ export async function iniciarTunel(puerto: number): Promise<string | null> {
 
     const listener = await ngrok.forward(opciones);
     const url = listener.url();
-    urlTunel = url ?? null;
+    urlTunel = url ?? null; listenerActual = listener;
+    if (intentos) console.log(`[túnel] ngrok volvió a conectar tras ${intentos} intento(s).`);
+    intentos = 0; vigilarTunel(puerto);
     console.log("\n════════════════════════════════════════");
     console.log(" Túnel ngrok activo");
     console.log(`   URL pública:   ${url}`);
@@ -33,7 +62,8 @@ export async function iniciarTunel(puerto: number): Promise<string | null> {
     console.log("════════════════════════════════════════\n");
     return url ?? null;
   } catch (e: any) {
-    console.error("No se pudo levantar ngrok:", e?.message ?? e);
+    console.error(`No se pudo levantar ngrok: ${e?.message ?? e}. Reintento solo en ${[30, 60, 120, 300][Math.min(intentos, 3)]} s.`);
+    reintentarLuego(puerto);
     return null;
   }
 }

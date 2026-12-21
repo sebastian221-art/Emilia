@@ -98,3 +98,11 @@ El examen viejo de Arca sigue en `npm run examen:arca`.
 - `npm run proyectos [nombre]`: ficha de vigilancia de cada proyecto y lo que le falta.
 - Avisos por WhatsApp: cada uno queda en `avisos_log` con su fuente; reglas por fuente (enviar / resumen / nunca) con la herramienta `avisos_config` («no me mandes lo de Any»). Lo repetido no sale en 6 h. El resumen sale a las 12:30 y 18:30.
 - Los exámenes no dejan recuerdos, emociones ni resumen.
+
+## Reinicio seguro, red y costo (21-dic)
+
+- **Reinicio**: `emilia_reiniciar` le deja el pedido al vigía; él reinicia solo el servidor y **relee el .env** en cada arranque (antes el vigía heredaba el .env viejo). Si con el .env nuevo no levanta, vuelve al último que funcionó (`data/env.ultimo-bueno`) y avisa. Al volver, el vigía escribe «Ya volví…».
+- **Red**: ngrok se reintenta solo (30 s → 5 min) y se vigila cada 5 min; el vigía no reinicia a Emilia si lo que falta es internet; los avisos que no salieron se guardan y se entregan cuando vuelve la red.
+- **OK**: texto con *Quiero / Para / Riesgo*; si ya aprobaste la misma herramienta en la conversación en los últimos 30 min no se vuelve a preguntar (salvo lo masivo/irreversible); si solo preguntas, nada que cambie cosas se hace sin OK; leer archivos de tus proyectos no cuenta como contenido externo.
+- **Costo**: consultas simples con `MODELO_SIMPLE` (Haiku; `off` lo apaga) que suben solas a Sonnet si se complican; resultados viejos de herramientas se compactan dentro de la tarea; aviso si una tarea pasa `COSTO_AVISO_TAREA` (0.5 USD); ventana de conversación 12 (`MEMORIA_VENTANA`) con resumen más rico; `npm run gasto` muestra el % de caché.
+- **Nuevas herramientas**: `actividad_exportar` (trazas en archivo), `pc_cambios` (qué cambió en tu PC), bitácora del día en el resumen de las 18:30.

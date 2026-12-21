@@ -271,7 +271,11 @@ export async function resumenEquipoSiToca(forzar = false): Promise<string | null
   if (!forzar && (!c.horas.includes(hhmm) || ultimoResumen === `${hoy} ${hhmm}` || enSilencio(await configIris()))) return null;
   ultimoResumen = `${hoy} ${hhmm}`;
   const xs = await query<any>(`UPDATE avisos_diferidos SET enviado_en = now() WHERE enviado_en IS NULL AND digesto RETURNING texto, origen, creado_en`);
-  if (!xs.length) return null;
+  // Bitácora del día en el último resumen (por defecto 18:30): qué hizo, qué cambió en el PC y cuánto gastó.
+  const ultimoDelDia = hhmm === [...c.horas].sort().slice(-1)[0];
+  const bitacora = ultimoDelDia ? await bitacoraDelDia().catch(() => "") : "";
+  if (!xs.length && !bitacora) return null;
+  if (!xs.length) { const { avisarJefe } = await import("./avisos.js"); await avisarJefe(bitacora, "critico", "emilia", "emilia"); return bitacora; }
   xs.sort((a, b) => +new Date(a.creado_en) - +new Date(b.creado_en));
   const porOrigen = new Map<string, string[]>();
   for (const x of xs) porOrigen.set(x.origen, [...(porOrigen.get(x.origen) || []), x.texto]);
@@ -283,9 +287,20 @@ export async function resumenEquipoSiToca(forzar = false): Promise<string | null
       if (r.texto?.trim()) texto = `📬 ${r.texto.trim()}`;
     } catch { texto = texto.slice(0, 3800); }
   }
+  if (bitacora) texto = `${texto}\n\n${bitacora}`;
   const { avisarJefe } = await import("./avisos.js");
   await avisarJefe(texto, "critico", "emilia", "emilia");   // ya es la hora elegida: sale directo
   return texto;
+}
+
+/** Tres líneas del día: tareas, cambios en el PC y gasto. */
+export async function bitacoraDelDia(): Promise<string> {
+  const hoy = `date_trunc('day', now() AT TIME ZONE 'America/Bogota') AT TIME ZONE 'America/Bogota'`;
+  const [t] = await query<any>(`SELECT count(*)::int n, count(*) FILTER (WHERE estado = 'fallida')::int f FROM ejecuciones e JOIN conversaciones c ON c.id = e.conversacion_id WHERE e.inicio >= ${hoy} AND c.canal <> 'evaluacion'`);
+  const [g] = await query<any>(`SELECT COALESCE(SUM(costo_usd),0)::float t FROM consumo WHERE creado_en >= ${hoy}`);
+  const [p] = await query<any>(`SELECT count(*)::int n FROM cambios_pc WHERE creado_en >= ${hoy}`).catch(() => [{ n: 0 }]);
+  if (!t.n && !p.n) return "";
+  return `📓 *Mi día*: ${t.n} tarea(s)${t.f ? ` (${t.f} fallida/s)` : ""} · ${p.n ? `${p.n} cambio(s) en tu PC (dime «qué cambiaste» para verlos) · ` : ""}gasto de IA US$${Number(g.t).toFixed(2)}.`;
 }
 
 // ═══════════════════════════ BUENOS DÍAS ═══════════════════════════

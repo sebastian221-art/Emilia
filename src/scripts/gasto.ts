@@ -23,6 +23,11 @@ async function main() {
   const total = porOrigen.reduce((a, r) => a + Number(r.t), 0) || 1;
   for (const r of porOrigen) console.log(`  ${usd(r.t).padStart(8)}  ${String(Math.round((Number(r.t) / total) * 100)).padStart(3)}%  ${r.quien}  (${r.n} llamadas, ~${Number(r.prom_in || 0).toLocaleString("es-CO")} tokens de entrada c/u)`);
 
+  // ¿Funciona la caché? Lo que sale de caché cuesta ~10 veces menos. (Solo llamadas registradas desde que se mide.)
+  const [k] = await query<any>(`SELECT COALESCE(SUM(tokens_in),0)::bigint n, COALESCE(SUM(cache_lectura),0)::bigint l, COALESCE(SUM(cache_escritura),0)::bigint w FROM consumo c WHERE ${W} AND proveedor = 'anthropic' AND (cache_lectura > 0 OR cache_escritura > 0 OR c.origen IS NOT NULL)`);
+  const tot = Number(k.n) + Number(k.l) + Number(k.w);
+  if (tot) console.log(`\n♻️ Caché: ${Math.round((Number(k.l) / tot) * 100)}% de la entrada salió de caché (barato) · ${Math.round((Number(k.w) / tot) * 100)}% se escribió en caché · ${Math.round((Number(k.n) / tot) * 100)}% sin caché.`);
+
   console.log(`\n🧠 Por modelo`);
   for (const r of await query<any>(`SELECT COALESCE(modelo,'?') m, SUM(costo_usd) t, COUNT(*) n FROM consumo c WHERE ${W} GROUP BY 1 ORDER BY 2 DESC LIMIT 8`)) console.log(`  ${usd(r.t).padStart(8)}  ${r.m} (${r.n})`);
 

@@ -121,6 +121,8 @@ interface Estado {
   enfoqueReanudacion?: string;
   flujoLanzado?: boolean;
   simulado?: boolean;
+  modeloBueno?: string;     // al que se sube si una consulta «simple» se complica
+  costoAvisado?: boolean;
   reales?: Set<string>;     // examen: estas herramientas SÍ se ejecutan de verdad aunque sea simulado
   modulosActivos?: Set<string>;
   soloTexto?: boolean;
@@ -174,9 +176,15 @@ async function correrTareaInterna(agenteId: string, mensajeUsuario: string, op: 
   if (conv) mensajes.push(...await historialParaModelo(conv, ag.memoria));
   mensajes.push({ role: "user", content: mensajeUsuario });
 
+  // Consultas simples (dólar, correos pendientes, RAM, agenda…) con el modelo rápido y barato; si la tarea se complica
+  // (más de 3 herramientas, un fallo o algo que pida OK) sube sola al modelo bueno. MODELO_SIMPLE=off lo apaga.
+  const simple = !op.simulado && esConsultaSimple(mensajeUsuario);
+  const modeloSimple = process.env.MODELO_SIMPLE || "claude:haiku";
+  const usarSimple = simple && modeloSimple !== "off";
   const estado: Estado = {
     ejId: ej.id, agenteId, conversacionId: conv?.id ?? null, ag,
-    modelo: cerebros(ag).ejecutor, planificador: cerebros(ag).planificador, escalar: true,   // el primer turno siempre lo decide el planificador
+    modelo: usarSimple ? modeloSimple : cerebros(ag).ejecutor, planificador: usarSimple ? modeloSimple : cerebros(ag).planificador, escalar: true,   // el primer turno siempre lo decide el planificador
+    modeloBueno: cerebros(ag).planificador || cerebros(ag).ejecutor,
     conversacion: !!op.conversacion,
     canal: conv?.canal,
     ordenDirecta: ["panel", "whatsapp", "evaluacion"].includes(String(op.origen || "panel")) && (!conv || conv.canal === "panel" || conv.canal === "evaluacion" || (conv.canal === "whatsapp" && conv.contacto === process.env.WHATSAPP_NUMERO_JEFE)),
@@ -308,6 +316,23 @@ async function bucle(e: Estado, toolsIniciales: ChatCompletionTool[], invocables
       // 3. Siguiente turno con el modelo.
       e.turnos++;
       if (e.modulosActivos) tools = definicionesActivas(invocables, e.modulosActivos);
+      // Consulta «simple» que se complicó: sube al modelo bueno desde este turno.
+      if (e.modeloBueno && e.modelo !== e.modeloBueno && (e.toolCalls > 3 || e.fallos)) {
+        await ctx.traza("pensamiento", `[se complicó: paso de ${e.modelo} a ${e.modeloBueno}]`);
+        e.modelo = e.modeloBueno; e.planificador = e.modeloBueno;
+      }
+      // Compactar lo ya usado: los resultados de herramientas de vueltas anteriores se reducen a lo esencial;
+      // los 2 últimos van completos. Cada vuelta reenvía todo, así que esto es lo que más pesa en tareas largas.
+      compactarResultadosViejos(e.mensajes);
+      // Aviso de costo: una tarea que pasa de COSTO_AVISO_TAREA (USD, por defecto 0.5) te lo dice una vez.
+      if (!e.costoAvisado && e.turnos > 3 && !e.simulado) {
+        const [c] = await query<{ t: number }>(`SELECT COALESCE(SUM(costo_usd),0)::float t FROM consumo WHERE ejecucion_id = $1`, [e.ejId]).catch(() => [{ t: 0 }]);
+        if (Number(c?.t) >= Number(process.env.COSTO_AVISO_TAREA || 0.5)) {
+          e.costoAvisado = true;
+          e.mensajes.push({ role: "system", content: `Esta tarea ya lleva US$${Number(c.t).toFixed(2)}. Si te falta mucho, termina este paso, cuéntale en una línea dónde vas y pregúntale si sigues; si ya casi terminas, termina.` });
+          await ctx.traza("verificacion", `Costo de la tarea: US$${Number(c.t).toFixed(2)}; se le pidió ver si sigue.`);
+        }
+      }
       // ── Cerebro doble: ¿quién habla este turno? ──
       // Planificador: primer turno, tras un fallo/bloqueo/rechazo, y cuando no hay más tools (cierre: lo que lee el jefe).
       // Ejecutor: los turnos mecánicos entre tool y tool, siguiendo el plan que el planificador dejó escrito.
@@ -499,12 +524,29 @@ async function procesarPendientes(e: Estado, invocables: Map<string, Invocable>,
       pideOk = false;
       await ctx.traza("verificacion", `${inv.nombre}: orden directa del jefe, sin pedir OK.`);
     }
+    // Si solo PREGUNTÓ (sin pedir que hagas algo), nada que cambie cosas se hace sin su OK: se propone primero.
+    // (Antes, a «¿por qué Edge tiene tantos procesos?» cerró Logitech G Hub y cambió el arranque de WhatsApp.)
+    const soloPregunta = e.ordenDirecta && esSoloPregunta(String([...e.mensajes].reverse().find((m: any) => m.role === "user" && typeof m.content === "string")?.content || ""));
+    if (!pideOk && soloPregunta && tc.decision !== "aprobada" && !e.simulado && ["escritura", "ejecucion", "sistema"].includes(String(inv.riesgo)) && CAMBIA_COSAS.test(inv.nombre)) {
+      pideOk = true;
+      await ctx.traza("verificacion", `${inv.nombre}: él solo preguntó; se le pide OK antes de cambiar algo.`);
+    }
     const defTool = registro.tool(inv.nombre);
     if (pideOk && defTool?.necesitaAprobacion) pideOk = await defTool.necesitaAprobacion(tc.argumentos || {}).catch(() => true);
     // Contaminación: tras leer contenido externo, nada sale hacia afuera sin tu OK.
     const porContaminacion = !pideOk && !!e.contaminada && tc.decision !== "aprobada" && !e.simulado
       && tieneEfectoExterno(inv.nombre, tc.argumentos || {}, { riesgo: inv.riesgo, tipo: inv.tipo, toolsDeSkill: inv.tipo === "skill" ? (registro.skill(inv.nombre)?.tools || []) : undefined });
-    if (porContaminacion) {
+    // Un OK por tarea: si ya aprobó esta misma herramienta en esta conversación hace poco, no se le vuelve a preguntar
+    // (lo masivo/irreversible —SIEMPRE_OK— sí, siempre). Antes la revisión de Any le pidió 5 OK en 20 min.
+    if ((pideOk || porContaminacion) && tc.decision !== "aprobada" && !SIEMPRE_OK.has(inv.nombre) && e.conversacionId && !soloPregunta) {
+      const [ya] = await query(`SELECT 1 FROM aprobaciones WHERE conversacion_id = $1 AND tool = $2 AND estado = 'aprobada' AND creado_en > now() - interval '30 minutes' LIMIT 1`, [e.conversacionId, inv.nombre]).catch(() => []);
+      if (ya) {
+        await ctx.traza("verificacion", `${inv.nombre}: ya me diste OK para esto hace poco en esta misma tarea; sigo sin volver a preguntar.`);
+        pideOk = false;
+        tc.decision = "aprobada";
+      }
+    }
+    if (porContaminacion && tc.decision !== "aprobada") {
       pideOk = true;
       query(`INSERT INTO seguridad_eventos (tipo, detalle) VALUES ('contaminacion', $1)`, [`${inv.nombre} tras ${e.contaminada}`]).catch(() => {});
     }
@@ -519,10 +561,13 @@ async function procesarPendientes(e: Estado, invocables: Map<string, Invocable>,
     if (pideOk) {
       // ── PAUSA ──
       const vistaBase = defTool?.vistaAprobacion ? await defTool.vistaAprobacion(tc.argumentos || {}).catch(() => null) : null;
-      const avisoExt = porContaminacion ? `⚠️ Te pido OK porque en esta tarea leí contenido de afuera (${e.contaminada}). Revisa que esto lo quieras tú y no lo esté pidiendo ese contenido.
+      const avisoExt = porContaminacion ? `⚠️ Te pido OK porque en esta tarea leí contenido de afuera (${e.contaminada}): revisa que esto lo quieras tú.
 
 ` : "";
-      const vista = porContaminacion ? avisoExt + (vistaBase || textoAprobacion(inv.nombre, tc.argumentos)) : vistaBase;
+      const paraQue = String([...e.mensajes].reverse().find((m: any) => m.role === "user" && typeof m.content === "string")?.content || "").replace(/\s+/g, " ").trim();
+      const textoOk = () => textoAprobacion(inv.nombre, tc.argumentos, soloPregunta ? "Solo me preguntaste; esto lo haría para arreglarlo. Si no quieres que toque nada, di *no* y te explico." : undefined,
+        { para: paraQue ? `${soloPregunta ? "tu pregunta" : "lo que me pediste"}: «${paraQue}»` : undefined, riesgo: String(inv.riesgo) });
+      const vista = porContaminacion ? avisoExt + (vistaBase || textoOk()) : (vistaBase || textoOk());
       const detalle = (porContaminacion ? "[contenido externo] " : "") + detalleAprobacion(inv.nombre, tc.argumentos);
       const ap = await crearAprobacionTool({ agenteEjecucionId: e.ejId, agenteId: e.agenteId, conversacionId: e.conversacionId, tool: inv.nombre, args: tc.argumentos, detalle });
       await ctx.traza("aprobacion", `Esperando tu aprobación: ${detalle}`);
@@ -532,7 +577,7 @@ async function procesarPendientes(e: Estado, invocables: Map<string, Invocable>,
         [JSON.stringify(e.mensajes), JSON.stringify(e.pendientes), e.turnos, e.toolCalls, JSON.stringify(e.mensajesEnviados), e.ejId]);
       return {
         ok: true, estado: "esperando_aprobacion", aprobacionId: ap.id,
-        respuesta: vista || textoAprobacion(inv.nombre, tc.argumentos),
+        respuesta: vista,
         ejecucionId: e.ejId, conversacionId: e.conversacionId, turnos: e.turnos, toolCalls: e.toolCalls, mensajesEnviados: e.mensajesEnviados,
       };
     }
@@ -603,7 +648,12 @@ async function procesarPendientes(e: Estado, invocables: Map<string, Invocable>,
     const datosTxt = resultado.datos === undefined ? "" : JSON.stringify(resultado.datos);
     const libre = Math.max(0, 8000 - JSON.stringify(cabeza).length);
     let contenido = JSON.stringify(datosTxt.length <= libre ? { ...cabeza, ...(datosTxt ? { datos: resultado.datos } : {}) } : { ...cabeza, ...(libre > 200 ? { datos_recortados: datosTxt.slice(0, libre - 100) + "…" } : {}) });
-    if (esFuenteExterna(inv.nombre)) {
+    // Bitácora de cambios en el PC (para «¿qué cambiaste?» / «deshaz lo de Edge»).
+    if (resultado.ok && !e.simulado && cambiaElPc(inv.nombre, tc.argumentos || {})) {
+      const det = inv.nombre === "pc_ejecutar" ? String(tc.argumentos?.comando || "") : inv.nombre === "pc_operar" ? String(tc.argumentos?.tarea || "") : JSON.stringify(tc.argumentos || {});
+      query(`INSERT INTO cambios_pc (herramienta, detalle, resultado, ejecucion_id) VALUES ($1,$2,$3,$4)`, [inv.nombre, det.slice(0, 2000), String(resultado.resumen || "").slice(0, 1500), e.ejId]).catch(() => {});
+    }
+    if (esFuenteExterna(inv.nombre) && !(await esContenidoPropio(inv.nombre, tc.argumentos || {}))) {
       contenido = marcarExterno(inv.nombre, contenido);
       // Un resultado vacío ("nadie ha escrito", "no hay correos") no trae texto de nadie: no contamina.
       const vacio = (Array.isArray(resultado.datos) && !resultado.datos.length) || /^(nadie|no hay|nada|sin |ningún|ninguna|0 )/i.test(String(resultado.resumen || "").trim()) && String(resultado.resumen || "").length < 160;
@@ -617,6 +667,60 @@ async function procesarPendientes(e: Estado, invocables: Map<string, Invocable>,
     e.pendientes.shift();
   }
   return null;
+}
+
+/** Consultas de un dato que se resuelven con 1-2 herramientas de lectura. */
+export function esConsultaSimple(t: string): boolean {
+  const x = t.trim().toLowerCase();
+  if (x.length > 140 || /\n/.test(x)) return false;
+  if (/\b(analiza|investiga|revisa (el )?(c[oó]digo|repo)|arregla|programa|implementa|compara|optimiza|por ?qu[eé]|explica|planea|dise[ñn]a|escribe|redacta|crea|haz)\b/.test(x)) return false;
+  return /\b(d[oó]lar|trm|correos? pendientes|qu[eé] correos|agenda|qu[eé] tengo (hoy|ma[ñn]ana)|ram|disco|gasto|gastado|contactos|tareas (autom[aá]ticas|programadas)|qu[eé] hora|clima|c[oó]mo est[aá] todo|est[aá]s (bien|ah[ií])|descargas)\b/.test(x);
+}
+
+/** Resultados de herramientas ya usados → versión corta (lo importante sigue: ok/error y el resumen recortado). */
+export function compactarResultadosViejos(mensajes: any[]) {
+  const idx = mensajes.map((m, i) => (m.role === "tool" ? i : -1)).filter((i) => i >= 0);
+  for (const i of idx.slice(0, -2)) {
+    const m = mensajes[i];
+    if (typeof m.content !== "string" || m.content.length <= 900 || m.compactado) continue;
+    let corto = m.content.slice(0, 700);
+    try {
+      const j = JSON.parse(m.content);
+      corto = JSON.stringify({ ok: j.ok, ...(j.error ? { error: String(j.error).slice(0, 300) } : {}), ...(j.resumen ? { resumen: String(j.resumen).slice(0, 600) } : {}), nota: "(resultado viejo resumido para ahorrar; si necesitas el detalle, vuelve a llamar la herramienta)" });
+    } catch { corto += "… (resultado viejo recortado)"; }
+    m.content = corto; m.compactado = true;
+  }
+}
+
+/** ¿Es SOLO una pregunta? («¿por qué…?», «qué es…», «cuánto…») sin un verbo de orden. */
+export function esSoloPregunta(t: string): boolean {
+  const x = t.trim().toLowerCase().replace(/^(y|pero|oye|emilia|bueno|ah|ok,?)\s*,?\s+/i, "");
+  if (!x) return false;
+  const orden = /\b(haz|hazlo|hacelo|cierra|ci[eé]rral[oa]|abre|ejecuta|corre|instala|desinstala|borra|elimina|apaga|ap[aá]gal[oa]|enciende|enci[eé]ndel[oa]|prende|cambia|configura|optimiza|arregla|reinicia|mata|desactiva|activa|quita|pon|agrega|crea|manda|env[ií]a|escribe|guarda|mueve|copia|sube|descarga|actualiza|limpia|s[ií] (dale|hazlo)|dale|procede|adelante|ok)\b/;
+  if (orden.test(x)) return false;
+  return /^[¿?]|\?$|^(por ?qu[eé]|qu[eé]|cu[aá]l|cu[aá]nto|c[oó]mo|d[oó]nde|cu[aá]ndo|qui[eé]n|es necesario|sirve|para qu[eé]|dime|expl[ií]ca(me)?|cu[eé]ntame|anal[ií]za(me)?|revisa y dime)\b/.test(x);
+}
+/** Herramientas que cambian algo en el PC, el código o afuera (las de solo mirar no cuentan). */
+const CAMBIA_COSAS = /^(pc_(ejecutar|cerrar_app|abrir|escribir_archivo|operar)|codigo_(commit|push|integrar|escribir_archivo|ejecutar_claude|registrar_proyecto)|runtime_(iniciar|detener|reiniciar)|railway_reiniciar|github_(push|abrir_pr)|emilia_reiniciar|correo_enviar|mensaje_enviar)/;
+
+/** ¿Esta llamada cambió algo en el PC? (los comandos de solo consulta no cuentan) */
+function cambiaElPc(nombre: string, args: any): boolean {
+  if (["pc_cerrar_app", "pc_escribir_archivo", "pc_operar"].includes(nombre)) return true;
+  if (nombre !== "pc_ejecutar") return false;
+  return /\b(set-|remove-|stop-|start-process|new-item|rename-|move-|copy-|reg\s+(add|delete)|rm\b|del\b|rmdir|taskkill|sc\s+(config|stop)|schtasks|winget|choco|install|uninstall|disable-|enable-|>\s*\S)/i.test(String(args?.comando || ""));
+}
+
+/** Leer TUS archivos (los de tus proyectos registrados o tus carpetas de proyectos) no es «contenido de afuera». La TRM tampoco. */
+async function esContenidoPropio(nombre: string, args: any): Promise<boolean> {
+  if (nombre === "fuente_trm") return true;
+  if (!["pc_leer_archivo", "archivo_leer"].includes(nombre)) return false;
+  const ruta = String(args?.ruta || args?.path || "").replace(/\\/g, "/").toLowerCase();
+  if (!ruta) return false;
+  const raices = (await query<{ ruta: string }>(`SELECT ruta FROM proyectos`).catch(() => [])).map((p) => p.ruta.replace(/\\/g, "/").toLowerCase());
+  raices.push(...(process.env.CARPETAS_PROPIAS || "").split(";").filter(Boolean).map((x) => x.replace(/\\/g, "/").toLowerCase()));
+  // Las carpetas de proyectos del jefe (…/Sebastian_proyects, …/Jelcom_proyects) también.
+  if (/\/(sebastian_proyects|jelcom_proyects)\//.test(ruta)) return true;
+  return raices.some((r) => ruta.startsWith(r.endsWith("/") ? r : r + "/"));
 }
 
 // ─── System prompt ───────────────────────────────────────────────────────────

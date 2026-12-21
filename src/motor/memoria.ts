@@ -18,8 +18,8 @@ import { mensajesDesde, guardarResumen, ultimosMensajes, type Conversacion, type
 import { guardarHecho, listarHechos } from "../dominio/memoria-lp.js";
 import { query } from "../db/cliente.js";
 
-const VENTANA_DEF = 20;
-const UMBRAL_RESUMEN = 40;   // cuando hay más de esto sin resumir, se resume lo que sobra de la ventana
+const VENTANA_DEF = Number(process.env.MEMORIA_VENTANA || 12);    // mensajes recientes que van completos (antes 20)
+const UMBRAL_RESUMEN = Number(process.env.MEMORIA_UMBRAL || 24);  // con más que esto sin resumir, se resume lo que sobra   // cuando hay más de esto sin resumir, se resume lo que sobra de la ventana
 
 export interface ConfigMemoria { modo?: string; ventana?: number }
 
@@ -71,7 +71,7 @@ export async function resumirSiHaceFalta(conv: Conversacion, cfg: ConfigMemoria 
   const prompt = [
     conv.resumen ? `Resumen previo:\n${conv.resumen}\n\n` : "",
     `Nuevos mensajes a incorporar:\n${texto}\n\n`,
-    "Escribe UN resumen actualizado (máx. 250 palabras) en español, en tercera persona, con: qué pidió el usuario, qué se hizo, datos concretos (nombres, números, ids, fechas), decisiones tomadas y pendientes. Sin saludos ni relleno. Solo el resumen.",
+    "Escribe UN resumen actualizado (máx. 300 palabras) en español, en tercera persona, con: qué pidió el usuario, qué se hizo y cómo quedó, datos concretos (nombres, números, rutas, ids, URLs, fechas), decisiones tomadas, pendientes, y lo personal que importa para seguir la charla (cómo estaba él, qué le gustó o le molestó, preferencias que dijo, chistes o cosas de ustedes). Sin saludos ni relleno. Solo el resumen.",
   ].join("");
 
   try {

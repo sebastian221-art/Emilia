@@ -84,6 +84,7 @@ function sistema(perfil: PerfilPc, pantalla: { ancho: number; alto: number }): s
   return `Eres el operador del computador de Sebastián (Windows, idioma español, teclado latinoamericano). Él te da un objetivo por WhatsApp y tú lo cumples usando la pantalla como lo haría una persona. Hoy es ${ahora}.
 
 CÓMO TRABAJAR
+- Todo lo que escribas como texto (notas de avance, resumen final) va en ESPAÑOL, corto y en palabras de persona («ya abrí la configuración de Edge»), nunca en inglés ni con jerga («Scrolled past; go up a bit»).
 - Ves la pantalla principal (${pantalla.ancho}x${pantalla.alto} en tus coordenadas). Tras cada tanda de acciones recibes una captura nueva: verifica que pasó lo que esperabas antes de seguir.
 - Prefiere atajos de teclado y enfocar_ventana/abrir_app a buscar cosas con el mouse. Usa zoom para leer texto pequeño (terminales, tablas) antes de concluir algo.
 - Puedes mandar varias acciones seguidas en un turno cuando sean obvias (clic en un campo y escribir), pero no encadenes acciones que dependen de algo que aún no has visto.
@@ -144,7 +145,7 @@ export async function usarComputador(op: OpcionesUsoPc): Promise<ResultadoUsoPc>
 
   const bitacora: PasoBitacora[] = [];
   const comandos: ResultadoUsoPc["comandos"] = [];
-  let pasos = 0, costo = 0, nCaptura = 0, msEsperando = 0, ultimaCaptura = "", ultimoAviso = 0, notas: string[] = [];
+  let pasos = 0, costo = 0, nCaptura = 0, msEsperando = 0, ultimaCaptura = "", ultimoAviso = Date.now(), ultimoPasoAvisado = 0, notas: string[] = [];
   let escala = 1, pantalla = { ancho: 1366, alto: 768 }, fisica = { ancho: 1920, alto: 1080 };
   let posEsperada: { x: number; y: number } | null = null;
   const inicio = Date.now();
@@ -450,9 +451,12 @@ export async function usarComputador(op: OpcionesUsoPc): Promise<ResultadoUsoPc>
       }
       mensajes.push({ role: "user", content: resultados });
 
-      if (op.onAvance && Date.now() - ultimoAviso > 60_000 && pasos > 2 && notas.length) {
-        ultimoAviso = Date.now();
-        await Promise.resolve(op.onAvance(`🖱 Paso ${pasos}: ${notas[notas.length - 1].split("\n")[0].slice(0, 160)}`)).catch(() => {});
+      // Avance: cada ~10 pasos o 90 s, una línea en español (si la nota del modelo no parece español, solo el número de paso).
+      if (op.onAvance && pasos > 2 && notas.length && (pasos - ultimoPasoAvisado >= 10 || Date.now() - ultimoAviso > 90_000)) {
+        ultimoAviso = Date.now(); ultimoPasoAvisado = pasos;
+        const nota = Array.from(notas[notas.length - 1].split("\n")[0]).slice(0, 140).join("");   // por caracteres: nunca cortar un emoji a la mitad
+        const enEspanol = /[áéíóúñ¿¡]|\b(el|la|los|las|de|que|ya|abr[ií]|voy|estoy|listo)\b/i.test(nota) && !/\b(the|scroll|click|now|going)\b/i.test(nota);
+        await Promise.resolve(op.onAvance(`🖱 Sigo en el PC (paso ${pasos})${enEspanol ? `: ${nota}` : "…"}`)).catch(() => {});
       }
       await query(`UPDATE pc_sesiones SET pasos = $2, costo_usd = $3 WHERE id = $1`, [sesionId, pasos, costo]).catch(() => {});
 
