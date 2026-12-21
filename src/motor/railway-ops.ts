@@ -10,10 +10,29 @@ export interface ServicioRailway {
   dominio: string | null; ultimo: { id: string; status: string; createdAt: string; commit: string } | null;
 }
 
+const CAMPOS_PROYECTO = `edges{node{id name environments{edges{node{id name}}} services{edges{node{id name serviceInstances{edges{node{environmentId domains{serviceDomains{domain} customDomains{domain}} latestDeployment{id status createdAt meta}}}}}}}}}`;
+
+/** Proyectos personales + los de cada workspace (equipo). Antes solo se pedían los personales:
+ *  si Any o Jelcom están en un workspace, Railway decía «no hay servicios». */
+async function todosLosProyectos(): Promise<any[]> {
+  const vistos = new Map<string, any>();
+  const agregar = (edges: any[]) => { for (const e of edges || []) if (e?.node?.id && !vistos.has(e.node.id)) vistos.set(e.node.id, e); };
+  let error: any = null;
+  try { agregar((await railway<any>(`query{projects{${CAMPOS_PROYECTO}}}`)).projects?.edges); } catch (e) { error = e; }
+  let espacios: any[] = [];
+  try { espacios = (await railway<any>(`query{me{workspaces{id name}}}`)).me?.workspaces || []; } catch { /* API sin workspaces */ }
+  if (!espacios.length) try { espacios = ((await railway<any>(`query{me{teams{edges{node{id name}}}}}`)).me?.teams?.edges || []).map((e: any) => e.node); } catch { /* API vieja sin teams */ }
+  for (const w of espacios) {
+    try { agregar((await railway<any>(`query($w:String){projects(workspaceId:$w){${CAMPOS_PROYECTO}}}`, { w: w.id })).projects?.edges); }
+    catch { try { agregar((await railway<any>(`query($t:String){projects(teamId:$t){${CAMPOS_PROYECTO}}}`, { t: w.id })).projects?.edges); } catch (e) { error = error || e; } }
+  }
+  if (!vistos.size && error) throw error;
+  return [...vistos.values()];
+}
+
 export async function listarServicios(): Promise<ServicioRailway[]> {
-  const d = await railway<any>(`query{projects{edges{node{id name environments{edges{node{id name}}} services{edges{node{id name serviceInstances{edges{node{environmentId domains{serviceDomains{domain} customDomains{domain}} latestDeployment{id status createdAt meta}}}}}}}}}}}`);
   const out: ServicioRailway[] = [];
-  for (const pe of d.projects?.edges || []) {
+  for (const pe of await todosLosProyectos()) {
     const p = pe.node, envs = new Map((p.environments?.edges || []).map((e: any) => [e.node.id, e.node.name]));
     for (const se of p.services?.edges || []) {
       for (const ie of se.node.serviceInstances?.edges || []) {
